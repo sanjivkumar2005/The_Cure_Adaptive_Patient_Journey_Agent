@@ -1,0 +1,47 @@
+import uuid
+from datetime import datetime, timezone
+from typing import Optional
+
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, JSON
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database import Base
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Symptom(Base):
+    __tablename__ = "symptoms"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    patient_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    severity: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    reported_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, nullable=False
+    )
+    voice_input_used: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    language_used: Mapped[Optional[str]] = mapped_column(String(10), nullable=True)
+
+
+class SymptomAnalysis(Base):
+    __tablename__ = "symptom_analyses"
+
+    id: Mapped[str] = mapped_column(
+        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    )
+    symptom_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("symptoms.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    agent_assessment: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    recommended_actions: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    urgency_level: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, nullable=False
+    )

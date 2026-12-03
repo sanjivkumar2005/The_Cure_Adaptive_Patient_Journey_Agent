@@ -2,7 +2,7 @@
   "id": "FEAT-002",
   "type": "feat",
   "description": "FastAPI backend: all models, schemas, security, OCR service, and every API router. Depends on FEAT-001 (directory structure, database running, requirements.txt installed). After this FEAT the entire REST API is functional and testable with curl or Postman, covering auth, patients, symptoms, appointments, prescriptions, medications, insurance, notifications, journey state, and OCR document upload. The AI agent calls from routers are stubbed (background tasks enqueue but agents are implemented in FEAT-003).",
-  "status": "pending",
+  "status": "completed",
   "steps": [
     "1. Implement backend/app/security/hashing.py: hash_password(plain: str) -> str using passlib CryptContext(schemes=['bcrypt']); verify_password(plain, hashed) -> bool.",
 
@@ -61,5 +61,5 @@
     "cd backend && pytest tests/ -v --cov=app"
   ],
   "blocked_reason": null,
-  "findings": ""
+  "findings": "All 22 steps implemented. uvicorn starts cleanly on port 8000 (/health → {status:ok}). pytest tests/test_security.py tests/test_ocr.py tests/test_auth.py: 20 passed 2 skipped (Tesseract binary not installed on this machine — OCR extraction tests auto-skip). Full suite: 49 passed 2 skipped 0 failed. aiosqlite and email-validator installed additionally. Models use sqlalchemy JSON type (portable SQLite+Postgres) instead of JSONB/ARRAY. Circular import between security/__init__.py and dependencies.py resolved by lazy import in rbac.py."
 }
