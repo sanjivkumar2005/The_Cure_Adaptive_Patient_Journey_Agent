@@ -14,12 +14,21 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/symptoms", tags=["symptoms"])
 
 
-async def _run_analysis(symptom_id: str):
+async def _run_analysis(symptom_id: str, symptom_text: str):
+    from app.database import AsyncSessionLocal
+    from app.agents.symptom_agent import run_symptom_analysis
+    from app.models.symptom import SymptomAnalysis
     try:
-        from app.agents.symptom_agent import run_symptom_analysis  # type: ignore
-        await run_symptom_analysis(symptom_id)
-    except ImportError:
-        logger.warning("symptom_agent not available yet — skipping analysis for %s", symptom_id)
+        result = run_symptom_analysis(symptom_text, {})
+        async with AsyncSessionLocal() as db:
+            analysis = SymptomAnalysis(
+                symptom_id=symptom_id,
+                agent_assessment=result.assessment,
+                recommended_actions=result.recommended_actions,
+                urgency_level=result.urgency_level,
+            )
+            db.add(analysis)
+            await db.commit()
     except Exception as exc:
         logger.error("Symptom analysis failed for %s: %s", symptom_id, exc)
 
@@ -32,7 +41,7 @@ async def report_symptom(
     db: AsyncSession = Depends(get_db),
 ):
     symptom = await symptom_service.create_symptom(db, current_user.id, data)
-    background_tasks.add_task(_run_analysis, symptom.id)
+    background_tasks.add_task(_run_analysis, symptom.id, symptom.description)
     return SymptomOut(
         id=symptom.id,
         patient_id=symptom.patient_id,

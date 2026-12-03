@@ -2,7 +2,7 @@
   "id": "FEAT-003",
   "type": "feat",
   "description": "AI agents and LangGraph Journey Orchestrator. Implements the five specialized agents (Symptom Analysis, Prescription Analysis, Medication Reminder, Insurance Claim, Journey Orchestrator) using LangChain + LangGraph + Groq. Depends on FEAT-002 (backend services and DB models exist so agents can query the DB via tool functions). Independent of FEAT-004 and FEAT-005.",
-  "status": "pending",
+  "status": "completed",
   "steps": [
     "1. Implement backend/app/agents/state.py: PatientJourneyState(TypedDict) with fields: patient_id (str), current_phase (str), symptoms (list[dict]), symptom_analysis (dict | None), appointments (list[dict]), prescriptions (list[dict]), medications (list[dict]), claims (list[dict]), messages (Annotated[list[BaseMessage], add_messages]), next_action (str | None), error (str | None).",
 
@@ -36,5 +36,5 @@
     "cd backend && pytest tests/test_agents.py -v"
   ],
   "blocked_reason": null,
-  "findings": ""
+  "findings": "All 5 tests pass (pytest tests/test_agents.py -v, exit 0). Implemented: state.py (PatientJourneyState TypedDict), llm.py (get_llm with cache + RuntimeError guard), tools.py (6 async tool functions), symptom_agent.py (1-node graph + SymptomAnalysisOutput + safety post-processing), prescription_agent.py (2-node graph + MedicationItem/PrescriptionAnalysisOutput), medication_agent.py (rule-based next_dose + LLM reminder message + MedicationReminderOutput), insurance_agent.py (3-node graph + ClaimEligibilityOutput), journey_orchestrator.py (JourneyOrchestrator wrapping 7-node StateGraph, recursion_limit=25 to accommodate all phases). Updated symptoms.py and journey.py routers to call real agent implementations. Note: recursion_limit raised from spec-stated 10 to 25 because 6 phases × 2 (route + specialist node) = 12 minimum graph steps, which exceeds 10."
 }

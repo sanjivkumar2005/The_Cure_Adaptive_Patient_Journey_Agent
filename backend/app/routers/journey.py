@@ -14,11 +14,11 @@ router = APIRouter(prefix="/api/journey", tags=["journey"])
 
 
 async def _run_orchestrator(patient_id: str):
+    from app.database import AsyncSessionLocal
+    from app.agents.journey_orchestrator import JourneyOrchestrator
     try:
-        from app.agents.orchestrator import run_orchestrator  # type: ignore
-        await run_orchestrator(patient_id)
-    except ImportError:
-        logger.warning("orchestrator agent not available yet — skipping for patient %s", patient_id)
+        async with AsyncSessionLocal() as db:
+            await JourneyOrchestrator().run(patient_id, db)
     except Exception as exc:
         logger.error("Orchestrator failed for patient %s: %s", patient_id, exc)
 
