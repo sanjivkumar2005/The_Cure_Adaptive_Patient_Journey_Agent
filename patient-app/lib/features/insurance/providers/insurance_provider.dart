@@ -52,12 +52,12 @@ class InsuranceClaim {
       amountClaimed: (json['amount_claimed'] as num?)?.toDouble() ?? 0.0,
       amountApproved: (json['amount_approved'] as num?)?.toDouble(),
       status: json['status']?.toString() ?? 'pending',
-      submittedDate: json['submitted_date'] != null
-          ? DateTime.tryParse(json['submitted_date'].toString()) ??
+      submittedDate: json['submitted_at'] != null
+          ? DateTime.tryParse(json['submitted_at'].toString()) ??
               DateTime.now()
           : DateTime.now(),
-      resolvedDate: json['resolved_date'] != null
-          ? DateTime.tryParse(json['resolved_date'].toString())
+      resolvedDate: json['resolved_at'] != null
+          ? DateTime.tryParse(json['resolved_at'].toString())
           : null,
     );
   }
@@ -101,23 +101,17 @@ class InsuranceNotifier extends StateNotifier<InsuranceState> {
   Future<void> fetchAll() async {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
+      // The backend returns plain JSON arrays for both endpoints.
       final policyResp = await DioClient.instance
-          .get<Map<String, dynamic>>('/api/insurance/policies/my');
+          .get<List<dynamic>>('/api/insurance/policies/my');
       final claimResp = await DioClient.instance
-          .get<Map<String, dynamic>>('/api/insurance/claims/my');
+          .get<List<dynamic>>('/api/insurance/claims/my');
 
-      final policyData = policyResp.data as Map<String, dynamic>;
-      final claimData = claimResp.data as Map<String, dynamic>;
-
-      final policies = (policyData['items'] as List<dynamic>? ??
-              policyData['policies'] as List<dynamic>? ??
-              [])
+      final policies = ((policyResp.data ?? []) as List<dynamic>)
           .map((e) => InsurancePolicy.fromJson(e as Map<String, dynamic>))
           .toList();
 
-      final claims = (claimData['items'] as List<dynamic>? ??
-              claimData['claims'] as List<dynamic>? ??
-              [])
+      final claims = ((claimResp.data ?? []) as List<dynamic>)
           .map((e) => InsuranceClaim.fromJson(e as Map<String, dynamic>))
           .toList();
 

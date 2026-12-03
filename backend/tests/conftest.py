@@ -13,7 +13,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 # Point to SQLite before any app import loads the config-driven engine
 os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
-os.environ.setdefault("JWT_SECRET", "test_secret_key_for_pytest_only")
+os.environ.setdefault("JWT_SECRET", "test_secret_key_for_pytest_only_minimum_32_chars")
 os.environ.setdefault("JWT_ALGORITHM", "HS256")
 os.environ.setdefault("ACCESS_TOKEN_EXPIRE_MINUTES", "60")
 os.environ.setdefault("UPLOAD_DIR", "tests/uploads_tmp")

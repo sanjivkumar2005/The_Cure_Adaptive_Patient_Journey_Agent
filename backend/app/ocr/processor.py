@@ -9,7 +9,7 @@ from PIL import Image, ImageFilter
 from pytesseract import Output
 
 from app.config import settings
-from app.ocr.schemas import OCRResult, OCRWord
+from app.ocr.schemas import OCRResult, OCRWord, UncertainField
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +56,10 @@ class OCRProcessor:
                 conf_f = 0.0
             words.append(OCRWord(text=text, confidence=conf_f))
 
-        uncertain_fields = [w.text for w in words if w.confidence < UNCERTAIN_THRESHOLD]
+        uncertain_fields = [
+            UncertainField(key=w.text, value=w.text, confidence=w.confidence)
+            for w in words if w.confidence < UNCERTAIN_THRESHOLD
+        ]
         overall_confidence = (
             sum(w.confidence for w in words) / len(words) if words else 0.0
         )

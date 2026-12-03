@@ -1,9 +1,11 @@
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
+from app.config import settings
 from app.database import engine
 from app.routers import (
     auth, patients, symptoms, appointments, prescriptions,
@@ -14,10 +16,36 @@ from app.routers import doctors as doctors_router
 
 logger = logging.getLogger(__name__)
 
+_PLACEHOLDER_SECRET = "change_me_to_a_long_random_secret"
+
+
+def _validate_config() -> None:
+    """Fail fast if the JWT secret is weak or still at its placeholder value."""
+    secret = settings.JWT_SECRET
+    if secret == _PLACEHOLDER_SECRET or len(secret) < 32:
+        raise RuntimeError(
+            "JWT_SECRET must be set to a random string of at least 32 characters. "
+            "Copy backend/.env.example to backend/.env and set a strong value."
+        )
+
+
+@asynccontextmanager
+async def lifespan(application: FastAPI):
+    _validate_config()
+    try:
+        async with engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
+        logger.info("Database connection verified")
+    except Exception as exc:
+        logger.warning("Database not reachable at startup: %s", exc)
+    yield
+
+
 app = FastAPI(
     title="THE CURE API",
     version="1.0.0",
     description="Autonomous Patient Journey Agent – APJA backend",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -44,16 +72,6 @@ app.include_router(journey.router)
 app.include_router(ocr.router)
 app.include_router(hospital_router.router)
 app.include_router(doctors_router.router)
-
-
-@app.on_event("startup")
-async def startup_event():
-    try:
-        async with engine.connect() as conn:
-            await conn.execute(text("SELECT 1"))
-        logger.info("Database connection verified")
-    except Exception as exc:
-        logger.warning("Database not reachable at startup: %s", exc)
 
 
 @app.get("/health")

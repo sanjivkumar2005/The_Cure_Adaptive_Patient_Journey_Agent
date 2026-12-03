@@ -43,20 +43,47 @@ class AuthRepository {
     await _client.post<dynamic>(
       '/api/auth/register',
       data: {
-        'name': name,
+        'full_name': name,
         'email': email,
         'password': password,
+        'role': 'patient',
+      },
+    );
+    // Save the profile details the register endpoint does not accept.
+    await _client.put<dynamic>(
+      '/api/patients/me',
+      data: {
+        'full_name': name,
         'date_of_birth': dob,
         'phone': phone,
         'gender': gender,
-        'role': 'patient',
       },
     );
   }
 
   Future<UserOut> getMe() async {
     final response = await _client.get<Map<String, dynamic>>('/api/auth/me');
-    return UserOut.fromJson(response.data as Map<String, dynamic>);
+    final authData = response.data as Map<String, dynamic>;
+
+    // The auth endpoint only returns id/email/role — enrich with the
+    // patient profile when the user is a patient.
+    Map<String, dynamic> merged = Map<String, dynamic>.from(authData);
+    if (merged['role'] == 'patient') {
+      try {
+        final profile = await _client
+            .get<Map<String, dynamic>>('/api/patients/me');
+        final profileData = profile.data as Map<String, dynamic>;
+        merged['name'] = profileData['full_name'];
+        merged['phone'] = profileData['phone'];
+        merged['date_of_birth'] = profileData['date_of_birth'];
+        merged['gender'] = profileData['gender'];
+        merged['blood_type'] = profileData['blood_type'];
+        merged['allergies'] = profileData['allergies'];
+      } catch (_) {
+        // Profile fetch is best-effort; fall back to auth-only data.
+      }
+    }
+    return UserOut.fromJson(merged);
   }
 
   Future<void> logout() async {
@@ -73,8 +100,8 @@ class AuthRepository {
     List<String>? allergies,
   }) async {
     await _client.put<dynamic>(
-      '/api/auth/me',
-      data: {'name': name, 'phone': phone, 'allergies': allergies},
+      '/api/patients/me',
+      data: {'full_name': name, 'phone': phone, 'allergies': allergies},
     );
   }
 }

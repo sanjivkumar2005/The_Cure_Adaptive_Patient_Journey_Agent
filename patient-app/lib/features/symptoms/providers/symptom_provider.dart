@@ -20,7 +20,9 @@ class SymptomAnalysis {
     return SymptomAnalysis(
       id: json['id']?.toString() ?? '',
       urgencyLevel: analysis['urgency_level']?.toString() ?? 'low',
-      assessmentText: analysis['assessment']?.toString() ?? '',
+      assessmentText: analysis['agent_assessment']?.toString() ??
+          analysis['assessment']?.toString() ??
+          '',
       recommendedActions:
           (analysis['recommended_actions'] as List<dynamic>?)
               ?.map((e) => e.toString())
@@ -108,18 +110,23 @@ class SymptomNotifier extends StateNotifier<SymptomState> {
   }) async {
     state = state.copyWith(isSubmitting: true, clearError: true);
     try {
-      final response = await DioClient.instance.post<Map<String, dynamic>>(
+      // The backend creates the symptom and runs the AI analysis in the
+      // background, so we submit, then refresh the history to pick up
+      // the analysis when it is ready.
+      await DioClient.instance.post<dynamic>(
         '/api/symptoms',
         data: {
           'description': description,
           'severity': severity,
-          'language': language,
-          'voice_used': voiceUsed,
+          'language_used': language,
+          'voice_input_used': voiceUsed,
         },
       );
-      final analysis = SymptomAnalysis.fromJson(
-        response.data as Map<String, dynamic>,
-      );
+      await getHistory();
+      final latest = state.history
+          .where((e) => e.analysis != null)
+          .firstOrNull;
+      final analysis = latest?.analysis;
       state = state.copyWith(isSubmitting: false, lastAnalysis: analysis);
       return analysis;
     } catch (e) {
@@ -131,15 +138,14 @@ class SymptomNotifier extends StateNotifier<SymptomState> {
   Future<void> getHistory({int page = 1}) async {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
-      final response = await DioClient.instance.get<Map<String, dynamic>>(
+      // The backend returns a plain JSON array of symptom entries.
+      final response = await DioClient.instance.get<List<dynamic>>(
         '/api/symptoms/my-history',
         queryParameters: {'page': page, 'limit': 20},
       );
-      final data = response.data as Map<String, dynamic>;
-      final items =
-          (data['items'] as List<dynamic>? ?? data['symptoms'] as List<dynamic>? ?? [])
-              .map((e) => SymptomEntry.fromJson(e as Map<String, dynamic>))
-              .toList();
+      final items = ((response.data ?? []) as List<dynamic>)
+          .map((e) => SymptomEntry.fromJson(e as Map<String, dynamic>))
+          .toList();
       state = state.copyWith(isLoading: false, history: items);
     } catch (e) {
       state = state.copyWith(isLoading: false, error: e.toString());

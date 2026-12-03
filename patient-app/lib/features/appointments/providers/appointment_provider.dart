@@ -31,10 +31,12 @@ class Appointment {
       hospitalName: json['hospital_name']?.toString() ??
           json['hospital']?['name']?.toString() ??
           'Unknown Hospital',
-      dateTime: json['appointment_date'] != null
-          ? DateTime.tryParse(json['appointment_date'].toString()) ??
-              DateTime.now()
-          : DateTime.now(),
+      dateTime: json['scheduled_at'] != null
+          ? DateTime.tryParse(json['scheduled_at'].toString()) ?? DateTime.now()
+          : (json['created_at'] != null
+              ? DateTime.tryParse(json['created_at'].toString()) ??
+                  DateTime.now()
+              : DateTime.now()),
       status: json['status']?.toString() ?? 'pending',
       reason: json['reason']?.toString(),
       notes: json['notes']?.toString(),
@@ -91,12 +93,10 @@ class AppointmentNotifier extends StateNotifier<AppointmentState> {
   Future<void> fetchAppointments() async {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
+      // The backend returns a plain JSON array of appointments.
       final response = await DioClient.instance
-          .get<Map<String, dynamic>>('/api/appointments/my');
-      final data = response.data as Map<String, dynamic>;
-      final items = (data['items'] as List<dynamic>? ??
-              data['appointments'] as List<dynamic>? ??
-              [])
+          .get<List<dynamic>>('/api/appointments/my');
+      final items = ((response.data ?? []) as List<dynamic>)
           .map((e) => Appointment.fromJson(e as Map<String, dynamic>))
           .toList();
       state = state.copyWith(isLoading: false, all: items);

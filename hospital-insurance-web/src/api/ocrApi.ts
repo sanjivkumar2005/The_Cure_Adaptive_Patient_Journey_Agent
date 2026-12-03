@@ -1,24 +1,26 @@
 import axiosClient from './axiosClient'
 import type { OCRResult } from '../types'
 
-/** Raw shape returned by the backend OCR endpoint */
+/** Raw shape returned by the backend OCR endpoint (app/schemas/prescription.py OCRResultOut) */
 interface BackendOCRResult {
   raw_text: string
-  words: { text: string; confidence: number }[]
-  uncertain_fields: string[]  // array of uncertain word strings
-  page_number: number
-  overall_confidence: number
+  structured_data?: Record<string, unknown>
+  confidence_score: number
+  uncertain_fields: { key: string; value: string; confidence: number }[]
+  words?: { text: string; confidence: number }[]
+  page_number?: number
+  overall_confidence?: number
 }
 
 /** Map backend OCR response to the web-app OCRResult type */
 function mapOCRResult(raw: BackendOCRResult): OCRResult {
   return {
     raw_text: raw.raw_text,
-    confidence: Math.round(raw.overall_confidence),
-    uncertain_fields: raw.uncertain_fields.map((text, index) => ({
-      key: `field_${index + 1}`,
-      value: text,
-      confidence: 0,  // individual word confidence not surfaced here; treat as low
+    confidence: Math.round(raw.confidence_score),
+    uncertain_fields: raw.uncertain_fields.map((f) => ({
+      key: f.key,
+      value: f.value,
+      confidence: f.confidence,
     })),
   }
 }

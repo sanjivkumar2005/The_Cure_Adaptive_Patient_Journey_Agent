@@ -7,9 +7,15 @@ class OCRWord(BaseModel):
     confidence: float
 
 
+class UncertainField(BaseModel):
+    key: str
+    value: str
+    confidence: float
+
+
 class OCRResult(BaseModel):
     raw_text: str
     words: List[OCRWord]
-    uncertain_fields: List[str]
+    uncertain_fields: List[UncertainField]
     page_number: int
     overall_confidence: float

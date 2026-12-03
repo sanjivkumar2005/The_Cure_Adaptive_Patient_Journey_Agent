@@ -48,21 +48,32 @@ class Prescription {
   });
 
   factory Prescription.fromJson(Map<String, dynamic> json) {
-    final meds = (json['medications'] as List<dynamic>? ?? [])
+    final meds = (json['medications'] as List<dynamic>? ??
+            (json['structured_data']
+                    as Map<String, dynamic>?)?['medications'] as List<dynamic>? ??
+            [])
         .map((e) => MedicationItem.fromJson(e as Map<String, dynamic>))
         .toList();
+
+    // Backend confidence_score is 0–100; the app works with a 0–1 fraction.
+    final rawConfidence = (json['confidence_score'] as num?)?.toDouble();
+    final confidence = rawConfidence == null ? 0.0 : rawConfidence / 100.0;
+
+    final isVerified = json['is_verified'] as bool? ?? false;
 
     return Prescription(
       id: json['id']?.toString() ?? '',
       doctorName: json['doctor_name']?.toString() ??
           json['doctor']?['name']?.toString() ??
-          'Unknown Doctor',
+          'Your doctor',
       issuedDate: json['issued_date'] != null
           ? DateTime.tryParse(json['issued_date'].toString()) ?? DateTime.now()
-          : DateTime.now(),
-      verificationStatus:
-          json['verification_status']?.toString() ?? 'pending_verification',
-      confidence: (json['ocr_confidence'] as num?)?.toDouble() ?? 0.0,
+          : (json['created_at'] != null
+              ? DateTime.tryParse(json['created_at'].toString()) ?? DateTime.now()
+              : DateTime.now()),
+      verificationStatus: json['verification_status']?.toString() ??
+          (isVerified ? 'verified' : 'pending_verification'),
+      confidence: confidence,
       medications: meds,
       rawOcrText: json['raw_ocr_text']?.toString() ?? '',
     );
@@ -105,13 +116,11 @@ class PrescriptionNotifier extends StateNotifier<PrescriptionState> {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
       final userId = _ref.read(authProvider).user?.id ?? '';
-      final response = await DioClient.instance.get<Map<String, dynamic>>(
+      // The backend returns a JSON array of prescriptions.
+      final response = await DioClient.instance.get<List<dynamic>>(
         '/api/prescriptions/patient/$userId',
       );
-      final data = response.data as Map<String, dynamic>;
-      final items = (data['items'] as List<dynamic>? ??
-              data['prescriptions'] as List<dynamic>? ??
-              [])
+      final items = ((response.data ?? []) as List<dynamic>)
           .map((e) => Prescription.fromJson(e as Map<String, dynamic>))
           .toList();
       state = state.copyWith(isLoading: false, prescriptions: items);

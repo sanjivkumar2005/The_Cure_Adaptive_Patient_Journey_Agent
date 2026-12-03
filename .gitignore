@@ -47,3 +47,7 @@ Thumbs.db
 .vscode/settings.json
 *.swp
 *.swo
+
+.coverage
+backend/.coverage
+test_out.txt

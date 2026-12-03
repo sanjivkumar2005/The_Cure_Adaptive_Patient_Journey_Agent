@@ -1,5 +1,5 @@
 from pydantic import BaseModel, ConfigDict
-from typing import Optional, Any
+from typing import Optional, Any, List
 from datetime import datetime
 
 
@@ -24,3 +24,31 @@ class PrescriptionOut(BaseModel):
     is_verified: bool
     verified_at: Optional[datetime] = None
     created_at: datetime
+
+
+class OCRWordOut(BaseModel):
+    text: str
+    confidence: float
+
+
+class UncertainFieldOut(BaseModel):
+    key: str
+    value: str
+    confidence: float
+
+
+class OCRResultOut(BaseModel):
+    """Prescription-domain OCR result schema (plan.md item 12).
+
+    The plan-required fields are raw_text, structured_data,
+    confidence_score and uncertain_fields; the remaining fields mirror
+    app.ocr.schemas.OCRResult so the OCR router can serve this model
+    directly without losing information.
+    """
+    raw_text: str
+    structured_data: Optional[Any] = None
+    confidence_score: float
+    uncertain_fields: List[UncertainFieldOut]
+    words: List[OCRWordOut] = []
+    page_number: int = 1
+    overall_confidence: Optional[float] = None

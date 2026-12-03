@@ -67,18 +67,17 @@ class NotificationService {
 
   static Future<void> _fetchAndShowNotifications() async {
     try {
-      final response = await DioClient.instance.get<Map<String, dynamic>>(
+      // The backend returns a plain JSON array of notifications.
+      final response = await DioClient.instance.get<List<dynamic>>(
         '/api/notifications',
         queryParameters: {'unread': true},
       );
-      final data = response.data;
-      if (data == null) return;
-
-      final items = data['items'] as List<dynamic>? ?? [];
+      final items = (response.data ?? []) as List<dynamic>;
       for (final item in items) {
-        final id = (item['id'] as String?)?.hashCode ?? 0;
-        final title = item['title']?.toString() ?? 'THE CURE';
-        final body = item['message']?.toString() ?? '';
+        final map = item as Map<String, dynamic>;
+        final id = map['id']?.toString().hashCode.abs() ?? 0;
+        final title = map['title']?.toString() ?? 'THE CURE';
+        final body = map['message']?.toString() ?? '';
         await showNotification(id, title, body);
       }
     } catch (_) {

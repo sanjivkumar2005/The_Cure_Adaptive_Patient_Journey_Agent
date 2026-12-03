@@ -120,12 +120,10 @@ class MedicationNotifier extends StateNotifier<MedicationState> {
   Future<void> fetchSchedules() async {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
+      // The backend returns a plain JSON array of schedules.
       final response = await DioClient.instance
-          .get<Map<String, dynamic>>('/api/medications/schedules/my');
-      final data = response.data as Map<String, dynamic>;
-      final items = (data['items'] as List<dynamic>? ??
-              data['schedules'] as List<dynamic>? ??
-              [])
+          .get<List<dynamic>>('/api/medications/schedules/my');
+      final items = ((response.data ?? []) as List<dynamic>)
           .map((e) => MedicationSchedule.fromJson(e as Map<String, dynamic>))
           .toList();
       state = state.copyWith(isLoading: false, schedules: items);
@@ -140,7 +138,7 @@ class MedicationNotifier extends StateNotifier<MedicationState> {
         '/api/medications/adherence',
         data: {
           'schedule_id': scheduleId,
-          'taken': true,
+          'was_taken': true,
           'taken_at': DateTime.now().toIso8601String(),
         },
       );
