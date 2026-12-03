@@ -19,7 +19,7 @@ async def test_doctor_can_create_prescription(async_client):
     doctor_token, doctor_id = await _register(async_client, "rxdoc@example.com", "doctor")
     resp = await async_client.post(
         "/api/prescriptions",
-        json={"patient_id": patient_id, "raw_ocr_text": "Aspirin 100mg"},
+        data={"patient_id": patient_id, "ocr_text": "Aspirin 100mg"},
         headers={"Authorization": f"Bearer {doctor_token}"},
     )
     assert resp.status_code == 201
@@ -32,7 +32,7 @@ async def test_patient_cannot_create_prescription(async_client):
     patient_token, patient_id = await _register(async_client, "rxpt2@example.com", "patient")
     resp = await async_client.post(
         "/api/prescriptions",
-        json={"patient_id": patient_id},
+        data={"patient_id": patient_id},
         headers={"Authorization": f"Bearer {patient_token}"},
     )
     assert resp.status_code == 403
@@ -44,7 +44,7 @@ async def test_get_prescription_by_id(async_client):
     doctor_token, _ = await _register(async_client, "rxdoc3@example.com", "doctor")
     create_resp = await async_client.post(
         "/api/prescriptions",
-        json={"patient_id": patient_id},
+        data={"patient_id": patient_id},
         headers={"Authorization": f"Bearer {doctor_token}"},
     )
     rx_id = create_resp.json()["id"]

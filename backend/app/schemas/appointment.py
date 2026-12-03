@@ -27,3 +27,7 @@ class AppointmentOut(BaseModel):
     reason: Optional[str] = None
     notes: Optional[str] = None
     created_at: datetime
+    # Enriched display fields
+    patient_name: Optional[str] = None
+    doctor_name: Optional[str] = None
+    hospital_name: Optional[str] = None

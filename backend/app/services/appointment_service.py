@@ -1,4 +1,4 @@
-from typing import List
+from typing import List, Optional
 from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException, status
@@ -47,6 +47,38 @@ async def list_for_hospital(db: AsyncSession, hospital_id: str) -> List[Appointm
         .order_by(Appointment.scheduled_at.asc())
     )
     return result.scalars().all()
+
+
+async def list_all(
+    db: AsyncSession,
+    status: Optional[str] = None,
+    patient_id: Optional[str] = None,
+    limit: Optional[int] = None,
+    sort: Optional[str] = None,
+) -> List[Appointment]:
+    q = select(Appointment)
+    if status:
+        q = q.where(Appointment.status == status)
+    if patient_id:
+        q = q.where(Appointment.patient_id == patient_id)
+    if sort == "desc":
+        q = q.order_by(Appointment.created_at.desc())
+    else:
+        q = q.order_by(Appointment.scheduled_at.asc())
+    if limit:
+        q = q.limit(limit)
+    result = await db.execute(q)
+    return result.scalars().all()
+
+
+async def get_by_id(db: AsyncSession, appointment_id: str) -> Appointment:
+    result = await db.execute(
+        select(Appointment).where(Appointment.id == appointment_id)
+    )
+    appt = result.scalar_one_or_none()
+    if not appt:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Appointment not found")
+    return appt
 
 
 async def update_status(

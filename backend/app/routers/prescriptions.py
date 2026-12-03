@@ -1,6 +1,6 @@
-from typing import List
+from typing import List, Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Form
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -13,10 +13,20 @@ router = APIRouter(prefix="/api/prescriptions", tags=["prescriptions"])
 
 @router.post("", response_model=PrescriptionOut, status_code=201)
 async def create_prescription(
-    data: PrescriptionCreate,
-    current_user=Depends(require_role("doctor")),
+    patient_id: str = Form(...),
+    ocr_text: Optional[str] = Form(None),
+    corrected_fields: Optional[str] = Form(None),
+    appointment_id: Optional[str] = Form(None),
+    current_user=Depends(require_role("doctor", "hospital_staff")),
     db: AsyncSession = Depends(get_db),
 ):
+    data = PrescriptionCreate(
+        appointment_id=appointment_id,
+        patient_id=patient_id,
+        raw_ocr_text=ocr_text,
+        structured_data={"corrected_fields": corrected_fields} if corrected_fields else None,
+        confidence_score=None,
+    )
     return await prescription_service.create_prescription(db, current_user.id, data)
 
 

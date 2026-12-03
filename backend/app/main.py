@@ -5,7 +5,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from app.database import engine
-from app.routers import auth, patients, symptoms, appointments, prescriptions, medications, insurance, notifications, journey, ocr
+from app.routers import (
+    auth, patients, symptoms, appointments, prescriptions,
+    medications, insurance, notifications, journey, ocr,
+)
+from app.routers import hospital as hospital_router
+from app.routers import doctors as doctors_router
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +42,8 @@ app.include_router(insurance.router)
 app.include_router(notifications.router)
 app.include_router(journey.router)
 app.include_router(ocr.router)
+app.include_router(hospital_router.router)
+app.include_router(doctors_router.router)
 
 
 @app.on_event("startup")

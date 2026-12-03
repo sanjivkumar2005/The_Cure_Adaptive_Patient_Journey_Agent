@@ -1,6 +1,6 @@
-from typing import List
+from typing import List, Optional
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -32,6 +32,28 @@ async def my_appointments(
         return await appointment_service.list_for_doctor(db, current_user.id)
     else:
         return []
+
+
+@router.get("", response_model=List[AppointmentOut])
+async def list_appointments(
+    status: Optional[str] = Query(None),
+    patient_id: Optional[str] = Query(None),
+    limit: Optional[int] = Query(None),
+    sort: Optional[str] = Query(None),
+    current_user=Depends(require_role("hospital_staff", "doctor")),
+    db: AsyncSession = Depends(get_db),
+):
+    """List all appointments (hospital staff / doctor view) with optional filters."""
+    return await appointment_service.list_all(db, status=status, patient_id=patient_id, limit=limit, sort=sort)
+
+
+@router.get("/{appointment_id}", response_model=AppointmentOut)
+async def get_appointment(
+    appointment_id: str,
+    current_user=Depends(require_role("hospital_staff", "doctor", "patient")),
+    db: AsyncSession = Depends(get_db),
+):
+    return await appointment_service.get_by_id(db, appointment_id)
 
 
 @router.put("/{appointment_id}/status", response_model=AppointmentOut)

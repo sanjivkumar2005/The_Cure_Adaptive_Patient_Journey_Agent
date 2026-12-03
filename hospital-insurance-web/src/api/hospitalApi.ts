@@ -61,7 +61,7 @@ export async function getPatientAppointments(patientId: string): Promise<Appoint
 }
 
 export async function getPatientPrescriptions(patientId: string): Promise<Prescription[]> {
-  const res = await axiosClient.get<Prescription[]>('/api/prescriptions', { params: { patient_id: patientId } })
+  const res = await axiosClient.get<Prescription[]>(`/api/prescriptions/patient/${patientId}`)
   return res.data
 }
 

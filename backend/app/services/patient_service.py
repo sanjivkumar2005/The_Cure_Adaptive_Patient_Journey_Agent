@@ -1,3 +1,5 @@
+from typing import List, Optional
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException, status
@@ -16,6 +18,14 @@ async def get_profile(db: AsyncSession, user_id: str) -> PatientProfile:
     if not profile:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Profile not found")
     return profile
+
+
+async def list_patients(db: AsyncSession, search: Optional[str] = None) -> List[PatientProfile]:
+    q = select(PatientProfile)
+    if search:
+        q = q.where(PatientProfile.full_name.ilike(f"%{search}%"))
+    result = await db.execute(q.order_by(PatientProfile.full_name))
+    return result.scalars().all()
 
 
 async def update_profile(

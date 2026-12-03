@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 from typing import Optional
 from datetime import date, datetime
 
@@ -26,6 +26,9 @@ class ClaimOut(BaseModel):
     status: str
     submitted_at: datetime
     resolved_at: Optional[datetime] = None
+    # Enriched display fields (populated by service layer when available)
+    patient_name: Optional[str] = None
+    policy_number: Optional[str] = None
 
 
 class PatientInsuranceOut(BaseModel):
@@ -47,6 +50,14 @@ class ClaimDocumentOut(BaseModel):
     id: str
     claim_id: str
     file_path: str
+    file_name: Optional[str] = None
     file_type: Optional[str] = None
     ocr_text: Optional[str] = None
     uploaded_at: datetime
+
+    @model_validator(mode="after")
+    def set_file_name(self) -> "ClaimDocumentOut":
+        if not self.file_name and self.file_path:
+            from pathlib import Path
+            self.file_name = Path(self.file_path).name
+        return self
