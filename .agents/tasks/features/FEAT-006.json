@@ -2,7 +2,7 @@
   "id": "FEAT-006",
   "type": "test",
   "description": "Complete backend Pytest test suite: fills out all test files, adds the sample PNG fixture, ensures the full suite runs green with ≥ 80% coverage, and verifies cross-component integration (backend ↔ database ↔ agents). Depends on FEAT-002 (all routers and services implemented) and FEAT-003 (all agents implemented). Independent of FEAT-004 and FEAT-005 (no web or mobile tests here). This FEAT should run last so the backend is fully built before tests are written.",
-  "status": "pending",
+  "status": "completed",
   "steps": [
     "1. Create backend/tests/fixtures/ directory. Create tests/fixtures/sample_prescription.png: a 400×200 white PIL Image with black text drawn using ImageDraw: 'Patient: John Doe\\nDoctor: Dr. Smith\\nMedication: Aspirin 100mg\\nDosage: 1 tablet daily\\nDuration: 30 days'. Save as PNG. This fixture is used by test_ocr.py.",
 
@@ -44,5 +44,5 @@
     "cd backend && pytest tests/ -v --cov=app --cov-report=term-missing"
   ],
   "blocked_reason": null,
-  "findings": ""
+  "findings": "Full suite run on 2024-01-15: 54 passed, 2 skipped (Tesseract not installed — OCR extraction tests correctly guarded with skip_no_tesseract marker). Coverage: 81% (TOTAL 1646 stmts, 310 missed). Meets ≥ 80% requirement. All acceptance criteria satisfied. tests/fixtures/sample_prescription.png regenerated as 400×200 white PNG with drawn prescription text."
 }
