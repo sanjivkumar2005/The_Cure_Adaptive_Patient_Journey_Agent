@@ -1,0 +1,14 @@
+{
+  "task_id": "task-the-cure-apja",
+  "task_description": "Build THE CURE – Autonomous Patient Journey Agent (APJA): a full-stack healthcare coordination platform comprising a FastAPI backend with LangGraph AI agents, a shared Hospital+Insurance React/TypeScript/Tailwind website, a Flutter patient mobile app (Android), Supabase local PostgreSQL database, Tesseract OCR service, and a Pytest test suite.",
+  "status": "pending",
+  "feature_order": [
+    "FEAT-001",
+    "FEAT-002",
+    "FEAT-003",
+    "FEAT-004",
+    "FEAT-005",
+    "FEAT-006"
+  ],
+  "blocked_reason": null
+}

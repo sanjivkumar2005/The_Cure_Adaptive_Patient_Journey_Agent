@@ -1,0 +1,49 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+venv/
+.venv/
+env/
+.env
+*.egg-info/
+dist/
+*.egg
+
+# Node
+node_modules/
+dist/
+.cache/
+
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+build/
+*.iml
+.idea/
+*.class
+
+# Supabase local
+supabase-local/.branches/
+supabase-local/.temp/
+supabase-local/supabase/.branches/
+supabase-local/supabase/.temp/
+
+# Uploads (runtime)
+backend/uploads/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.vscode/settings.json
+*.swp
+*.swo

@@ -1,0 +1,40 @@
+{
+  "id": "FEAT-003",
+  "type": "feat",
+  "description": "AI agents and LangGraph Journey Orchestrator. Implements the five specialized agents (Symptom Analysis, Prescription Analysis, Medication Reminder, Insurance Claim, Journey Orchestrator) using LangChain + LangGraph + Groq. Depends on FEAT-002 (backend services and DB models exist so agents can query the DB via tool functions). Independent of FEAT-004 and FEAT-005.",
+  "status": "pending",
+  "steps": [
+    "1. Implement backend/app/agents/state.py: PatientJourneyState(TypedDict) with fields: patient_id (str), current_phase (str), symptoms (list[dict]), symptom_analysis (dict | None), appointments (list[dict]), prescriptions (list[dict]), medications (list[dict]), claims (list[dict]), messages (Annotated[list[BaseMessage], add_messages]), next_action (str | None), error (str | None).",
+
+    "2. Implement backend/app/agents/llm.py: get_llm() returns ChatGroq(model='llama-3.3-70b-versatile', temperature=0, api_key=settings.GROQ_API_KEY). Add a module-level _llm_instance cache (call once, reuse). If GROQ_API_KEY is empty string, raise RuntimeError('GROQ_API_KEY not set') with a clear message.",
+
+    "3. Implement backend/app/agents/tools.py: LangChain @tool functions that accept patient_id: str and an optional db: AsyncSession parameter (injected at agent invocation time, not via LangChain tool binding). Tools: get_patient_profile, get_symptom_history, get_appointments, get_prescriptions, get_medication_schedules, get_active_claims. Each queries the DB using the service layer functions from FEAT-002 and returns a JSON-serialised string of the result.",
+
+    "4. Implement backend/app/agents/symptom_agent.py:\n   - SymptomAnalysisOutput(BaseModel): urgency_level (Literal['low','medium','high','critical']), assessment (str, max 300 chars), recommended_actions (list[str], max 5 items), should_see_doctor (bool), specialisation_needed (str | None).\n   - Build a one-node LangGraph StateGraph: 'analyze' node calls llm.with_structured_output(SymptomAnalysisOutput). System prompt: 'You are a medical triage assistant. Analyse the described symptoms and patient history. Be conservative: when in doubt, recommend seeing a doctor. Never diagnose — only triage.'\n   - Safety post-processing: if urgency_level == 'critical', force should_see_doctor=True and prepend 'Seek emergency care immediately.' to recommended_actions if not already present.\n   - run_symptom_analysis(symptom_text: str, patient_history: dict) -> SymptomAnalysisOutput: compiles and runs the graph, returns output.",
+
+    "5. Implement backend/app/agents/prescription_agent.py:\n   - MedicationItem(BaseModel): name (str), dosage (str), frequency (str), duration (str | None), instructions (str | None).\n   - PrescriptionAnalysisOutput(BaseModel): medications (list[MedicationItem]), doctor_name (str | None), date (str | None), diagnosis (str | None), notes (str | None), extraction_confidence (float, 0.0–1.0).\n   - Two-node graph: 'extract' node calls llm.with_structured_output(PrescriptionAnalysisOutput) with the OCR text. 'validate' node checks each MedicationItem: if name or dosage or frequency is empty string or None, sets extraction_confidence to min(current, 0.5) and appends field name to a missing_fields list stored in state.\n   - run_prescription_analysis(ocr_text: str) -> PrescriptionAnalysisOutput.",
+
+    "6. Implement backend/app/agents/medication_agent.py:\n   - MedicationReminderOutput(BaseModel): schedule_id (str), patient_id (str), medication_name (str), next_dose_time (datetime), message (str).\n   - Rule-based next_dose_time computation: given frequency string ('once daily', 'twice daily', 'three times daily', 'every X hours'), compute the next dose after datetime.utcnow() within the schedule's start_date to end_date window.\n   - LLM call only for message generation: given medication name, dosage, next_dose_time, generate a friendly 1-sentence reminder message in the patient's preferred language (default English).\n   - run_medication_reminders(schedules: list[dict], patient_name: str) -> list[MedicationReminderOutput].",
+
+    "7. Implement backend/app/agents/insurance_agent.py:\n   - ClaimEligibilityOutput(BaseModel): is_eligible (bool), confidence (float, 0.0–1.0), reasons (list[str]), recommended_amount (float | None), flags (list[str]).\n   - Three-node graph:\n     (a) 'check_policy' node: rule-based check — policy is_active must be True; claim submitted_at must be within valid_from to valid_until; sets is_eligible=False immediately if either fails.\n     (b) 'assess_claim' node: calls LLM with policy type, medical summary, and claim amount to assess reasonableness; LLM returns a structured partial output.\n     (c) 'validate' node: merges rule-based and LLM results; sets final is_eligible, confidence, reasons, flags.\n   - run_claim_assessment(claim_data: dict, policy_data: dict, medical_data: dict) -> ClaimEligibilityOutput.",
+
+    "8. Implement backend/app/agents/journey_orchestrator.py:\n   - JourneyOrchestrator class wrapping StateGraph[PatientJourneyState].\n   - Nodes: 'route' (reads current_phase, sets next_action), 'symptom_analysis' (calls run_symptom_analysis, updates state.symptom_analysis), 'appointment_coordination' (checks appointment list, creates notification if no upcoming appointment and should_see_doctor is True), 'prescription_processing' (finds unverified prescriptions, calls run_prescription_analysis, updates structured_data), 'medication_monitoring' (calls run_medication_reminders, creates Notification rows via notification_service), 'insurance_coordination' (finds submitted claims, calls run_claim_assessment), 'journey_complete' (creates summary notification, marks journey phase as 'completed').\n   - Edges: START -> 'route'; 'route' has conditional edges to each agent node based on current_phase value; each agent node -> 'route'; 'journey_complete' -> END.\n   - async run(patient_id: str, db: AsyncSession) -> PatientJourneyState: loads patient data using service layer, initialises state, compiles and runs graph with recursion_limit=10.",
+
+    "9. Update backend/app/routers/symptoms.py BackgroundTask: replace the guarded import stub from FEAT-002 with a real call to run_symptom_analysis, then save the result to symptom_analysis table via symptom_service.",
+
+    "10. Update backend/app/routers/journey.py POST /api/journey/run: replace the guarded import stub with a real call to JourneyOrchestrator().run(patient_id, db).",
+
+    "11. Write backend/tests/test_agents.py:\n    - Use mock_llm fixture from conftest.py to patch get_llm().\n    - test_symptom_agent: mock returns SymptomAnalysisOutput with urgency_level='high'; assert run_symptom_analysis returns correct output; assert critical urgency forces should_see_doctor=True.\n    - test_prescription_agent: mock returns PrescriptionAnalysisOutput with 2 medications; assert run_prescription_analysis returns correct MedicationItem list; assert empty medication name triggers low confidence.\n    - test_medication_agent: provide 2 sample schedules with 'twice daily' frequency; assert 2 MedicationReminderOutput items returned; assert next_dose_time is in the future.\n    - test_insurance_agent: provide expired policy data; assert is_eligible=False without calling LLM; provide valid policy with reasonable claim; assert LLM mock was called.\n    - test_journey_orchestrator: mock all sub-agent run functions with AsyncMock; assert run() completes and final state.current_phase is updated."
+  ],
+  "acceptance_criteria": [
+    "cd backend && pytest tests/test_agents.py -v — all 5 test functions pass",
+    "cd backend && python -c \"from app.agents.symptom_agent import run_symptom_analysis\" imports cleanly",
+    "cd backend && python -c \"from app.agents.journey_orchestrator import JourneyOrchestrator\" imports cleanly",
+    "POST /api/journey/run with a valid patient JWT triggers orchestrator without 500 error (agent runs in background)"
+  ],
+  "verification": [
+    "cd backend && pytest tests/test_agents.py -v"
+  ],
+  "blocked_reason": null,
+  "findings": ""
+}
