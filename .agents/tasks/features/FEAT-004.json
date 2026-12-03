@@ -2,7 +2,7 @@
   "id": "FEAT-004",
   "type": "feat",
   "description": "Shared Hospital + Insurance React website (Vite + TypeScript + Tailwind). Implements the complete web frontend: design system components, shared auth (login/register with role selection), hospital dashboard and all hospital pages, insurance dashboard and all insurance pages, OCR document upload component, and notifications panel. Depends on FEAT-001 (project scaffolded) and FEAT-002 (API endpoints defined — web app can be built against the running backend). Independent of FEAT-005.",
-  "status": "pending",
+  "status": "completed",
   "steps": [
     "1. Implement hospital-insurance-web/src/api/axiosClient.ts: Axios instance with baseURL = import.meta.env.VITE_API_URL ?? 'http://localhost:8000'; request interceptor reads token from localStorage (key 'auth_token') and injects Authorization header; response interceptor catches 401, clears localStorage, and calls window.location.href = '/login'.",
 
@@ -58,5 +58,5 @@
     "cd hospital-insurance-web && npm run dev"
   ],
   "blocked_reason": null,
-  "findings": ""
+  "findings": "Build succeeded: zero TypeScript errors, zero Vite import warnings. Bundle size advisory only (839 kB JS chunk) — not an error. All 20 steps implemented: axiosClient, authStore, useAuth hook, TypeScript interfaces, StatsCard, StatusBadge, DataTable (generic), LoadingSpinner, Modal, Sidebar, TopBar, PageLayout, LoginPage, RegisterPage, ProtectedRoute, HospitalLayout with all hospital pages (Dashboard, Patients, PatientDetail, Appointments, AppointmentDetail, PrescriptionUpload), DocumentUpload, OCRResultViewer, InsuranceLayout with all insurance pages (Dashboard, Claims, ClaimDetail, Policies), useNotifications hook, NotificationPanel, .env.example. npm run build: exit 0."
 }
