@@ -1,7 +1,7 @@
 {
   "task_id": "task-the-cure-tenant-isolation-fix",
   "task_description": "Remediate the 3 blocking security findings from the final review: (1) enforce hospital/company tenant isolation in the backend query layer, (2) fix organization registration so staff get org linkage, (3) fail closed when insurance staff have no company; plus the non-blocking items: docker-compose.override.yml, web code-splitting, architecture/database docs. Full details in .agents/tasks/plan.md and .agents/tasks/final-review.md.",
-  "status": "in_progress",
+  "status": "completed",
   "feature_order": ["FEAT-001", "FEAT-002", "FEAT-003"],
   "blocked_reason": null
 }

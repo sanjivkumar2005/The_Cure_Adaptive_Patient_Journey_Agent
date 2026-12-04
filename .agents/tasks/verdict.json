@@ -1,16 +1,5 @@
 {
-  "verdict": "CHANGES_REQUESTED",
-  "reviewDoc": "d:\\THE_CURE\\.agents\\tasks\\final-review.md",
-  "summary": "All four previously blocking findings are genuinely fixed and verified by execution (85% coverage with 89 passed, OCRResultOut wired to both endpoints, uncertain_fields contract aligned, JWT guard fires on weak secret, lifespan migration in place; web build green, backend byte-compiles). However, the final completeness sweep found that hospital-wise data isolation is not enforced anywhere in the backend and organization registration is broken end to end, producing cross-tenant data exposure in a healthcare platform.",
-  "blocking": [
-    "Hospital-wise data isolation not enforced: GET /api/hospital/dashboard/*, /api/hospital/doctors, GET /api/patients (and /{id}), and GET /api/appointments run unscoped selects — any hospital_staff or doctor token reads every patient, appointment, and prescription in the database. appointment_service.list_for_hospital exists but no router calls it. Backend connects as postgres (bypasses RLS), so the query layer is the only enforcement point. Add a dependency that resolves the caller's hospital/company and thread it into every list and detail query.",
-    "Organization registration is broken: the web register page sends organization_name/registration_number but backend RegisterRequest (backend/app/schemas/auth.py) has no org fields, so HospitalStaff and InsuranceStaff rows are created without hospital_id/company_id (plan item 14 requires org_id for staff registration). Add org fields to the schema, create-or-link the organization during register, and reject staff registration without an org.",
-    "Insurance staff see all claims when company_id is null: every insurance dashboard/list query applies the company filter only `if company_id`, and staff created via the register endpoint have null company_id. Make a missing company_id fail closed (403) instead of de-scoping the query."
-  ],
-  "non_blocking": [
-    "Neither Flutter nor Tesseract is installed on this machine, so flutter build apk --debug, flutter test, and the OCR extraction tests (the 2 skips) have never been proven by execution. Flutter source verified self-consistent (all relative imports resolve; all package imports declared) and SDK install/build commands documented in docs/setup.md, consistent with the prior review's accepted mitigation. Tesseract is documented as optional with auto-skipping tests; OCR router coverage is 35%.",
-    "docker-compose.override.yml from plan item 1 was never created (the .gitignore entry exists, the file does not).",
-    "The 839 KB main web bundle triggers Vite's chunk-size warning; code-splitting the route-level pages would clear it.",
-    "No dedicated architecture.md/database.md docs; the plan only requires README-level content, so this is documentation thinness rather than a plan violation."
-  ]
+  "verdict": "APPROVED",
+  "findings": [],
+  "reviewDoc": "d:\\THE_CURE\\.agents\\tasks\\final-review.md"
 }
