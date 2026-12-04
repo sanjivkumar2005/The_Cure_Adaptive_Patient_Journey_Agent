@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, JSON
+from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -15,11 +16,11 @@ def _now() -> datetime:
 class Symptom(Base):
     __tablename__ = "symptoms"
 
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    patient_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    patient_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     description: Mapped[str] = mapped_column(Text, nullable=False)
     severity: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
@@ -33,11 +34,11 @@ class Symptom(Base):
 class SymptomAnalysis(Base):
     __tablename__ = "symptom_analyses"
 
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    symptom_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("symptoms.id", ondelete="CASCADE"), nullable=False, unique=True
+    symptom_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("symptoms.id", ondelete="CASCADE"), nullable=False, unique=True
     )
     agent_assessment: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     recommended_actions: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)

@@ -3,6 +3,7 @@ from datetime import date, datetime, timezone
 from typing import Optional
 
 from sqlalchemy import Boolean, Date, DateTime, ForeignKey, String, Text
+from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -15,14 +16,14 @@ def _now() -> datetime:
 class MedicationSchedule(Base):
     __tablename__ = "medication_schedules"
 
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    prescription_id: Mapped[Optional[str]] = mapped_column(
-        String(36), ForeignKey("prescriptions.id", ondelete="SET NULL"), nullable=True
+    prescription_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("prescriptions.id", ondelete="SET NULL"), nullable=True
     )
-    patient_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    patient_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
     medication_name: Mapped[str] = mapped_column(String(255), nullable=False)
     dosage: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
@@ -38,11 +39,11 @@ class MedicationSchedule(Base):
 class MedicationAdherence(Base):
     __tablename__ = "medication_adherence"
 
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    schedule_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("medication_schedules.id", ondelete="CASCADE"), nullable=False
+    schedule_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("medication_schedules.id", ondelete="CASCADE"), nullable=False
     )
     taken_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True

@@ -1,8 +1,10 @@
 import logging
+import traceback
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from app.config import settings
@@ -31,14 +33,20 @@ def _validate_config() -> None:
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
+    print("DEBUG: Lifespan starting...")
     _validate_config()
+    print("DEBUG: Config validated")
     try:
         async with engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
         logger.info("Database connection verified")
+        print("DEBUG: Database connected")
     except Exception as exc:
         logger.warning("Database not reachable at startup: %s", exc)
+        print(f"DEBUG: Database error: {exc}")
+    print("DEBUG: Lifespan startup complete")
     yield
+    print("DEBUG: Lifespan shutdown")
 
 
 app = FastAPI(
@@ -48,13 +56,32 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    logger.error(
+        "Unhandled exception on %s %s:\n%s",
+        request.method, request.url.path,
+        traceback.format_exc()
+    )
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error", "error": str(exc)}
+    )
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
         "http://localhost:5173",
+        "http://localhost:3000",
+        "http://localhost:8080",
+        "http://127.0.0.1:5173",
+        "http://127.0.0.1:3000",
         "http://10.0.2.2:8000",
+        "*",
     ],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -77,3 +104,22 @@ app.include_router(doctors_router.router)
 @app.get("/health")
 async def health_check():
     return {"status": "ok"}
+
+
+@app.get("/debug/routes")
+async def debug_routes():
+    """Debug endpoint to show all registered routes"""
+    routes = []
+    for route in app.routes:
+        if hasattr(route, 'methods') and hasattr(route, 'path'):
+            routes.append({
+                "path": route.path,
+                "methods": list(route.methods),
+                "name": route.name if hasattr(route, 'name') else None
+            })
+    return {"total_routes": len(app.routes), "routes": routes}
+
+
+@app.post("/test-post")
+async def test_post(data: dict):
+    return {"received": data}

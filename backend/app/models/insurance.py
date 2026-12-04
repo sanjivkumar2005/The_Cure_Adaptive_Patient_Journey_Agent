@@ -3,6 +3,7 @@ from datetime import date, datetime, timezone
 from typing import Optional
 
 from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, String, Text
+from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -15,8 +16,8 @@ def _now() -> datetime:
 class InsuranceCompany(Base):
     __tablename__ = "insurance_companies"
 
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     registration_number: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
@@ -27,14 +28,14 @@ class InsuranceCompany(Base):
 class InsuranceStaff(Base):
     __tablename__ = "insurance_staff"
 
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    user_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    company_id: Mapped[Optional[str]] = mapped_column(
-        String(36), ForeignKey("insurance_companies.id", ondelete="SET NULL"), nullable=True
+    company_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("insurance_companies.id", ondelete="SET NULL"), nullable=True
     )
     job_title: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
 
@@ -42,14 +43,14 @@ class InsuranceStaff(Base):
 class PatientInsurance(Base):
     __tablename__ = "patient_insurance"
 
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    patient_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    patient_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    company_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("insurance_companies.id", ondelete="CASCADE"), nullable=False
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("insurance_companies.id", ondelete="CASCADE"), nullable=False
     )
     policy_number: Mapped[str] = mapped_column(String(100), nullable=False)
     coverage_type: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
@@ -61,17 +62,17 @@ class PatientInsurance(Base):
 class Claim(Base):
     __tablename__ = "claims"
 
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    patient_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    patient_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
     )
-    appointment_id: Mapped[Optional[str]] = mapped_column(
-        String(36), ForeignKey("appointments.id", ondelete="SET NULL"), nullable=True
+    appointment_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("appointments.id", ondelete="SET NULL"), nullable=True
     )
-    company_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("insurance_companies.id", ondelete="CASCADE"), nullable=False
+    company_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("insurance_companies.id", ondelete="CASCADE"), nullable=False
     )
     amount_claimed: Mapped[float] = mapped_column(Float, nullable=False)
     amount_approved: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
@@ -87,11 +88,11 @@ class Claim(Base):
 class ClaimDocument(Base):
     __tablename__ = "claim_documents"
 
-    id: Mapped[str] = mapped_column(
-        String(36), primary_key=True, default=lambda: str(uuid.uuid4())
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    claim_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("claims.id", ondelete="CASCADE"), nullable=False
+    claim_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("claims.id", ondelete="CASCADE"), nullable=False
     )
     file_path: Mapped[str] = mapped_column(String(500), nullable=False)
     file_type: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
