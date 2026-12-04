@@ -1,10 +1,12 @@
 import json
 from typing import Any, List, Optional
 
-from fastapi import APIRouter, Depends, Form
+from fastapi import APIRouter, Depends, Form, HTTPException
+from fastapi import status as http_status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
+from app.dependencies import resolve_hospital_context, get_current_user
 from app.schemas.prescription import (
     OCRResultOut,
     PrescriptionCreate,
@@ -12,9 +14,48 @@ from app.schemas.prescription import (
     UncertainFieldOut,
 )
 from app.security.rbac import require_role
-from app.services import prescription_service
+from app.services import patient_service, prescription_service
 
 router = APIRouter(prefix="/api/prescriptions", tags=["prescriptions"])
+
+
+async def _require_prescription_access(db, current_user, rx):
+    """
+    Raise 403 if the caller has no right to view/modify this prescription.
+
+    Rules:
+      patient      — only own prescriptions (rx.patient_id == current_user.id)
+      doctor       — own prescription (doctor_id) OR care relationship at their hospital
+      hospital_staff — care relationship at their hospital
+    """
+    if current_user.role == "patient":
+        if rx.patient_id != current_user.id:
+            raise HTTPException(
+                status_code=http_status.HTTP_403_FORBIDDEN,
+                detail="Cannot access another patient's prescription",
+            )
+        return
+
+    ctx = await resolve_hospital_context(db, current_user)
+    if ctx is None:
+        raise HTTPException(
+            status_code=http_status.HTTP_403_FORBIDDEN,
+            detail="No hospital linkage for this account",
+        )
+
+    if current_user.role == "doctor":
+        if rx.doctor_id == current_user.id:
+            return  # own prescription — allowed
+
+    # For both doctor and hospital_staff: check care relationship
+    has_rel = await patient_service.has_care_relationship(
+        db, rx.patient_id, ctx.hospital_id
+    )
+    if not has_rel:
+        raise HTTPException(
+            status_code=http_status.HTTP_403_FORBIDDEN,
+            detail="No care relationship with this patient at your hospital",
+        )
 
 
 @router.post("", response_model=PrescriptionOut, status_code=201)
@@ -26,6 +67,20 @@ async def create_prescription(
     current_user=Depends(require_role("doctor", "hospital_staff")),
     db: AsyncSession = Depends(get_db),
 ):
+    ctx = await resolve_hospital_context(db, current_user)
+    if ctx is None:
+        raise HTTPException(
+            status_code=http_status.HTTP_403_FORBIDDEN,
+            detail="No hospital linkage for this account",
+        )
+    # Target patient must have a care relationship with the caller's hospital
+    has_rel = await patient_service.has_care_relationship(db, patient_id, ctx.hospital_id)
+    if not has_rel:
+        raise HTTPException(
+            status_code=http_status.HTTP_403_FORBIDDEN,
+            detail="No care relationship with this patient at your hospital",
+        )
+
     structured = None
     if corrected_fields:
         try:
@@ -49,6 +104,26 @@ async def get_by_patient(
     current_user=Depends(require_role("doctor", "hospital_staff", "patient")),
     db: AsyncSession = Depends(get_db),
 ):
+    if current_user.role == "patient":
+        if patient_id != current_user.id:
+            raise HTTPException(
+                status_code=http_status.HTTP_403_FORBIDDEN,
+                detail="Cannot access another patient's prescriptions",
+            )
+        return await prescription_service.list_by_patient(db, patient_id)
+
+    ctx = await resolve_hospital_context(db, current_user)
+    if ctx is None:
+        raise HTTPException(
+            status_code=http_status.HTTP_403_FORBIDDEN,
+            detail="No hospital linkage for this account",
+        )
+    has_rel = await patient_service.has_care_relationship(db, patient_id, ctx.hospital_id)
+    if not has_rel:
+        raise HTTPException(
+            status_code=http_status.HTTP_403_FORBIDDEN,
+            detail="No care relationship with this patient at your hospital",
+        )
     return await prescription_service.list_by_patient(db, patient_id)
 
 
@@ -58,7 +133,9 @@ async def get_prescription(
     current_user=Depends(require_role("doctor", "hospital_staff", "patient")),
     db: AsyncSession = Depends(get_db),
 ):
-    return await prescription_service.get_by_id(db, prescription_id)
+    rx = await prescription_service.get_by_id(db, prescription_id)
+    await _require_prescription_access(db, current_user, rx)
+    return rx
 
 
 @router.get("/{prescription_id}/ocr", response_model=OCRResultOut)
@@ -69,6 +146,7 @@ async def get_prescription_ocr(
 ):
     """Return the stored OCR data for a prescription as OCRResultOut."""
     rx = await prescription_service.get_by_id(db, prescription_id)
+    await _require_prescription_access(db, current_user, rx)
 
     uncertain_fields: List[UncertainFieldOut] = []
     structured: Optional[Any] = rx.structured_data
@@ -97,4 +175,6 @@ async def verify_prescription(
     current_user=Depends(require_role("doctor")),
     db: AsyncSession = Depends(get_db),
 ):
+    rx = await prescription_service.get_by_id(db, prescription_id)
+    await _require_prescription_access(db, current_user, rx)
     return await prescription_service.verify_prescription(db, prescription_id)

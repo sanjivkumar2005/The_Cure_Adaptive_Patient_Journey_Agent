@@ -40,12 +40,51 @@ async def list_for_doctor(db: AsyncSession, doctor_id: str) -> List[Appointment]
     return result.scalars().all()
 
 
-async def list_for_hospital(db: AsyncSession, hospital_id: str) -> List[Appointment]:
-    result = await db.execute(
-        select(Appointment)
-        .where(Appointment.hospital_id == hospital_id)
-        .order_by(Appointment.scheduled_at.asc())
-    )
+async def list_for_hospital(
+    db: AsyncSession,
+    hospital_id: str,
+    status: Optional[str] = None,
+    patient_id: Optional[str] = None,
+    limit: Optional[int] = None,
+    sort: Optional[str] = None,
+) -> List[Appointment]:
+    """Appointments at the given hospital with optional filters."""
+    q = select(Appointment).where(Appointment.hospital_id == hospital_id)
+    if status:
+        q = q.where(Appointment.status == status)
+    if patient_id:
+        q = q.where(Appointment.patient_id == patient_id)
+    if sort == "desc":
+        q = q.order_by(Appointment.created_at.desc())
+    else:
+        q = q.order_by(Appointment.scheduled_at.asc())
+    if limit:
+        q = q.limit(limit)
+    result = await db.execute(q)
+    return result.scalars().all()
+
+
+async def list_for_doctor_filtered(
+    db: AsyncSession,
+    doctor_user_id: str,
+    status: Optional[str] = None,
+    patient_id: Optional[str] = None,
+    limit: Optional[int] = None,
+    sort: Optional[str] = None,
+) -> List[Appointment]:
+    """Appointments assigned to the given doctor (users.id) with optional filters."""
+    q = select(Appointment).where(Appointment.doctor_id == doctor_user_id)
+    if status:
+        q = q.where(Appointment.status == status)
+    if patient_id:
+        q = q.where(Appointment.patient_id == patient_id)
+    if sort == "desc":
+        q = q.order_by(Appointment.created_at.desc())
+    else:
+        q = q.order_by(Appointment.scheduled_at.asc())
+    if limit:
+        q = q.limit(limit)
+    result = await db.execute(q)
     return result.scalars().all()
 
 

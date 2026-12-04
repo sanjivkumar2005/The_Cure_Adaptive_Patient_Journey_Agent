@@ -14,11 +14,25 @@ async def _register(client, email, role="patient"):
     return data["access_token"], data["user_id"]
 
 
+async def _get_hospital_id(client, token: str) -> str:
+    resp = await client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 200
+    return resp.json()["organization_id"]
+
+
 @pytest.mark.asyncio
 async def test_verify_prescription(async_client):
-    """Covers prescription_service.verify_prescription."""
-    patient_token, patient_id = await _register(async_client, "rxvpt@example.com", "patient")
+    """Covers prescription_service.verify_prescription (doctor owns the prescription)."""
     doctor_token, _ = await _register(async_client, "rxvdoc@example.com", "doctor")
+    hospital_id = await _get_hospital_id(async_client, doctor_token)
+
+    patient_token, patient_id = await _register(async_client, "rxvpt@example.com", "patient")
+    # Establish care relationship
+    await async_client.post(
+        "/api/appointments",
+        json={"hospital_id": hospital_id, "reason": "Care link"},
+        headers={"Authorization": f"Bearer {patient_token}"},
+    )
 
     create_resp = await async_client.post(
         "/api/prescriptions",
@@ -38,9 +52,16 @@ async def test_verify_prescription(async_client):
 
 @pytest.mark.asyncio
 async def test_list_prescriptions_for_patient(async_client):
-    """Covers prescription_service.list_by_patient."""
-    patient_token, patient_id = await _register(async_client, "rxlistpt@example.com", "patient")
+    """Covers prescription_service.list_by_patient (doctor with care relationship)."""
     doctor_token, _ = await _register(async_client, "rxlistdoc@example.com", "doctor")
+    hospital_id = await _get_hospital_id(async_client, doctor_token)
+
+    patient_token, patient_id = await _register(async_client, "rxlistpt@example.com", "patient")
+    await async_client.post(
+        "/api/appointments",
+        json={"hospital_id": hospital_id, "reason": "Care link"},
+        headers={"Authorization": f"Bearer {patient_token}"},
+    )
 
     await async_client.post(
         "/api/prescriptions",
@@ -61,8 +82,15 @@ async def test_list_prescriptions_for_patient(async_client):
 @pytest.mark.asyncio
 async def test_get_prescription_ocr(async_client):
     """Covers the OCRResultOut endpoint on the prescriptions router."""
-    patient_token, patient_id = await _register(async_client, "rxocrpt@example.com", "patient")
     doctor_token, _ = await _register(async_client, "rxocrdoc@example.com", "doctor")
+    hospital_id = await _get_hospital_id(async_client, doctor_token)
+
+    patient_token, patient_id = await _register(async_client, "rxocrpt@example.com", "patient")
+    await async_client.post(
+        "/api/appointments",
+        json={"hospital_id": hospital_id, "reason": "OCR test"},
+        headers={"Authorization": f"Bearer {patient_token}"},
+    )
 
     corrected_fields_json = '{"uncertain_fields": [{"key": "dosage", "value": "500mg", "confidence": 42.0}]}'
     create_resp = await async_client.post(

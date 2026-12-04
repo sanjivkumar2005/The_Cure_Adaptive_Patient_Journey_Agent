@@ -3,14 +3,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile
+from fastapi import status as http_status
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.database import get_db
-from app.models.insurance import Claim, ClaimDocument, InsuranceStaff, PatientInsurance
+from app.dependencies import InsuranceContext, require_insurance_context, get_current_user
+from app.models.insurance import Claim, ClaimDocument, PatientInsurance
 from app.schemas.insurance import ClaimCreate, ClaimDocumentOut, ClaimOut, ClaimStatusUpdate, PatientInsuranceOut
 from app.security.rbac import require_role
 from app.services import insurance_service
@@ -30,11 +32,16 @@ async def my_policies(
 
 @router.get("/policies", response_model=List[PatientInsuranceOut])
 async def list_all_policies(
-    current_user=Depends(require_role("insurance_staff", "hospital_staff")),
+    current_user=Depends(require_role("insurance_staff")),
+    ctx: InsuranceContext = Depends(require_insurance_context),
     db: AsyncSession = Depends(get_db),
 ):
-    """All policies — for insurance staff dashboard."""
-    result = await db.execute(select(PatientInsurance).order_by(PatientInsurance.is_active.desc()))
+    """Company-scoped policy list — insurance staff only, fail closed."""
+    result = await db.execute(
+        select(PatientInsurance)
+        .where(PatientInsurance.company_id == ctx.company_id)
+        .order_by(PatientInsurance.is_active.desc())
+    )
     return result.scalars().all()
 
 
@@ -55,46 +62,48 @@ class ClaimStatusDistribution(BaseModel):
 @router.get("/dashboard/stats", response_model=InsuranceDashboardStats)
 async def insurance_dashboard_stats(
     current_user=Depends(require_role("insurance_staff")),
+    ctx: InsuranceContext = Depends(require_insurance_context),
     db: AsyncSession = Depends(get_db),
 ):
-    # Resolve the company_id of this staff member
-    staff_result = await db.execute(
-        select(InsuranceStaff).where(InsuranceStaff.user_id == current_user.id)
-    )
-    staff = staff_result.scalar_one_or_none()
-    company_id = staff.company_id if staff else None
+    company_id = ctx.company_id
 
-    base_q = select(func.count()).select_from(Claim)
-    if company_id:
-        base_q = base_q.where(Claim.company_id == company_id)
+    total = (
+        await db.execute(
+            select(func.count()).select_from(Claim).where(Claim.company_id == company_id)
+        )
+    ).scalar() or 0
 
-    total = (await db.execute(base_q)).scalar() or 0
-
-    pending_q = select(func.count()).select_from(Claim).where(
-        Claim.status.in_(["pending", "under_review"])
-    )
-    if company_id:
-        pending_q = pending_q.where(Claim.company_id == company_id)
-    pending = (await db.execute(pending_q)).scalar() or 0
+    pending = (
+        await db.execute(
+            select(func.count()).select_from(Claim).where(
+                Claim.company_id == company_id,
+                Claim.status.in_(["pending", "under_review"]),
+            )
+        )
+    ).scalar() or 0
 
     now = datetime.now(timezone.utc)
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
-    approved_q = select(func.count()).select_from(Claim).where(
-        Claim.status == "approved",
-        Claim.resolved_at >= month_start,
-    )
-    if company_id:
-        approved_q = approved_q.where(Claim.company_id == company_id)
-    approved = (await db.execute(approved_q)).scalar() or 0
+    approved = (
+        await db.execute(
+            select(func.count()).select_from(Claim).where(
+                Claim.company_id == company_id,
+                Claim.status == "approved",
+                Claim.resolved_at >= month_start,
+            )
+        )
+    ).scalar() or 0
 
-    rejected_q = select(func.count()).select_from(Claim).where(
-        Claim.status == "rejected",
-        Claim.resolved_at >= month_start,
-    )
-    if company_id:
-        rejected_q = rejected_q.where(Claim.company_id == company_id)
-    rejected = (await db.execute(rejected_q)).scalar() or 0
+    rejected = (
+        await db.execute(
+            select(func.count()).select_from(Claim).where(
+                Claim.company_id == company_id,
+                Claim.status == "rejected",
+                Claim.resolved_at >= month_start,
+            )
+        )
+    ).scalar() or 0
 
     return InsuranceDashboardStats(
         total_claims=total,
@@ -107,17 +116,14 @@ async def insurance_dashboard_stats(
 @router.get("/dashboard/claim-distribution", response_model=List[ClaimStatusDistribution])
 async def claim_distribution(
     current_user=Depends(require_role("insurance_staff")),
+    ctx: InsuranceContext = Depends(require_insurance_context),
     db: AsyncSession = Depends(get_db),
 ):
-    staff_result = await db.execute(
-        select(InsuranceStaff).where(InsuranceStaff.user_id == current_user.id)
+    q = (
+        select(Claim.status, func.count().label("count"))
+        .where(Claim.company_id == ctx.company_id)
+        .group_by(Claim.status)
     )
-    staff = staff_result.scalar_one_or_none()
-    company_id = staff.company_id if staff else None
-
-    q = select(Claim.status, func.count().label("count")).group_by(Claim.status)
-    if company_id:
-        q = q.where(Claim.company_id == company_id)
     result = await db.execute(q)
     rows = result.all()
     return [ClaimStatusDistribution(status=row[0], count=row[1]) for row in rows]
@@ -148,22 +154,15 @@ async def list_all_claims(
     limit: Optional[int] = Query(None),
     sort: Optional[str] = Query(None),
     current_user=Depends(require_role("insurance_staff")),
+    ctx: InsuranceContext = Depends(require_insurance_context),
     db: AsyncSession = Depends(get_db),
 ):
-    """All claims for the insurance company (insurance staff view)."""
-    staff_result = await db.execute(
-        select(InsuranceStaff).where(InsuranceStaff.user_id == current_user.id)
-    )
-    staff = staff_result.scalar_one_or_none()
-    company_id = staff.company_id if staff else None
-
-    q = select(Claim)
-    if company_id:
-        q = q.where(Claim.company_id == company_id)
+    """Company-scoped claims list — always filtered by ctx.company_id (fail closed)."""
+    q = select(Claim).where(Claim.company_id == ctx.company_id)
     if status:
         q = q.where(Claim.status == status)
-    if sort == "desc":
-        q = q.order_by(Claim.submitted_at.desc())
+    if sort == "asc":
+        q = q.order_by(Claim.submitted_at.asc())
     else:
         q = q.order_by(Claim.submitted_at.desc())
     if limit:
@@ -179,7 +178,25 @@ async def get_claim(
     current_user=Depends(require_role("patient", "insurance_staff")),
     db: AsyncSession = Depends(get_db),
 ):
-    return await insurance_service.get_claim_by_id(db, claim_id)
+    claim = await insurance_service.get_claim_by_id(db, claim_id)
+
+    if current_user.role == "patient":
+        if claim.patient_id != current_user.id:
+            raise HTTPException(
+                status_code=http_status.HTTP_403_FORBIDDEN,
+                detail="Cannot access another patient's claim",
+            )
+        return claim
+
+    # insurance_staff: must resolve context and verify company match
+    from app.dependencies import resolve_insurance_context
+    ctx = await resolve_insurance_context(db, current_user)
+    if ctx is None or claim.company_id != ctx.company_id:
+        raise HTTPException(
+            status_code=http_status.HTTP_403_FORBIDDEN,
+            detail="Claim belongs to another company" if ctx else "No insurance company linkage for this account",
+        )
+    return claim
 
 
 @router.put("/claims/{claim_id}/status", response_model=ClaimOut)
@@ -187,8 +204,15 @@ async def update_claim_status(
     claim_id: str,
     data: ClaimStatusUpdate,
     current_user=Depends(require_role("insurance_staff")),
+    ctx: InsuranceContext = Depends(require_insurance_context),
     db: AsyncSession = Depends(get_db),
 ):
+    claim = await insurance_service.get_claim_by_id(db, claim_id)
+    if claim.company_id != ctx.company_id:
+        raise HTTPException(
+            status_code=http_status.HTTP_403_FORBIDDEN,
+            detail="Claim belongs to another company",
+        )
     return await insurance_service.update_claim_status(
         db, claim_id, data.status, data.amount_approved
     )
@@ -200,6 +224,23 @@ async def list_claim_documents(
     current_user=Depends(require_role("patient", "insurance_staff")),
     db: AsyncSession = Depends(get_db),
 ):
+    claim = await insurance_service.get_claim_by_id(db, claim_id)
+
+    if current_user.role == "patient":
+        if claim.patient_id != current_user.id:
+            raise HTTPException(
+                status_code=http_status.HTTP_403_FORBIDDEN,
+                detail="Cannot access another patient's claim documents",
+            )
+    else:
+        from app.dependencies import resolve_insurance_context
+        ctx = await resolve_insurance_context(db, current_user)
+        if ctx is None or claim.company_id != ctx.company_id:
+            raise HTTPException(
+                status_code=http_status.HTTP_403_FORBIDDEN,
+                detail="Claim belongs to another company" if ctx else "No insurance company linkage for this account",
+            )
+
     result = await db.execute(
         select(ClaimDocument).where(ClaimDocument.claim_id == claim_id)
     )
@@ -213,6 +254,23 @@ async def upload_claim_document(
     current_user=Depends(require_role("patient", "insurance_staff")),
     db: AsyncSession = Depends(get_db),
 ):
+    claim = await insurance_service.get_claim_by_id(db, claim_id)
+
+    if current_user.role == "patient":
+        if claim.patient_id != current_user.id:
+            raise HTTPException(
+                status_code=http_status.HTTP_403_FORBIDDEN,
+                detail="Cannot upload to another patient's claim",
+            )
+    else:
+        from app.dependencies import resolve_insurance_context
+        ctx = await resolve_insurance_context(db, current_user)
+        if ctx is None or claim.company_id != ctx.company_id:
+            raise HTTPException(
+                status_code=http_status.HTTP_403_FORBIDDEN,
+                detail="Claim belongs to another company" if ctx else "No insurance company linkage for this account",
+            )
+
     file_bytes = await file.read()
     filename = file.filename or "document"
     suffix = Path(filename).suffix.lower()

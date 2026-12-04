@@ -15,6 +15,12 @@ async def _register(client, email, role="patient"):
     return data["access_token"], data["user_id"]
 
 
+async def _get_hospital_id(client, token: str) -> str:
+    resp = await client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 200
+    return resp.json()["organization_id"]
+
+
 @pytest.mark.asyncio
 async def test_doctor_my_appointments(async_client):
     """Covers list_for_doctor branch in /my endpoint."""
@@ -40,18 +46,22 @@ async def test_hospital_staff_my_appointments_returns_empty(async_client):
 
 
 @pytest.mark.asyncio
-async def test_get_appointment_by_id(async_client):
-    """Covers appointment_service.get_by_id."""
+async def test_get_appointment_by_id_as_doctor(async_client):
+    """Covers appointment_service.get_by_id when the doctor is at the same hospital."""
+    # Create a doctor and get their hospital
+    doctor_token, doctor_id = await _register(async_client, "drgetter@example.com", "doctor")
+    hospital_id = await _get_hospital_id(async_client, doctor_token)
+
+    # Patient books at that hospital
     patient_token, _ = await _register(async_client, "apptget@example.com", "patient")
     create_resp = await async_client.post(
         "/api/appointments",
-        json={"reason": "Checkup for ID test"},
+        json={"reason": "Checkup for ID test", "hospital_id": hospital_id},
         headers={"Authorization": f"Bearer {patient_token}"},
     )
     assert create_resp.status_code == 201
     appt_id = create_resp.json()["id"]
 
-    doctor_token, _ = await _register(async_client, "drgetter@example.com", "doctor")
     resp = await async_client.get(
         f"/api/appointments/{appt_id}",
         headers={"Authorization": f"Bearer {doctor_token}"},
@@ -74,15 +84,17 @@ async def test_get_appointment_not_found(async_client):
 @pytest.mark.asyncio
 async def test_update_appointment_status(async_client):
     """Covers appointment_service.update_status."""
+    doctor_token, doctor_id = await _register(async_client, "drupdate@example.com", "doctor")
+    hospital_id = await _get_hospital_id(async_client, doctor_token)
+
     patient_token, _ = await _register(async_client, "apptupd@example.com", "patient")
     create_resp = await async_client.post(
         "/api/appointments",
-        json={"reason": "To be confirmed"},
+        json={"reason": "To be confirmed", "hospital_id": hospital_id},
         headers={"Authorization": f"Bearer {patient_token}"},
     )
     appt_id = create_resp.json()["id"]
 
-    doctor_token, _ = await _register(async_client, "drupdate@example.com", "doctor")
     resp = await async_client.put(
         f"/api/appointments/{appt_id}/status",
         json={"status": "confirmed", "notes": "Patient confirmed"},
@@ -137,15 +149,17 @@ async def test_cancel_appointment_not_found(async_client):
 
 @pytest.mark.asyncio
 async def test_list_all_appointments_with_filters(async_client):
-    """Covers list_all with status/sort filters."""
+    """Covers list_for_hospital with status/sort filters for hospital staff."""
+    staff_token, _ = await _register(async_client, "stafffilter@example.com", "hospital_staff")
+    hospital_id = await _get_hospital_id(async_client, staff_token)
+
     patient_token, _ = await _register(async_client, "apptfilter@example.com", "patient")
     await async_client.post(
         "/api/appointments",
-        json={"reason": "Filter test"},
+        json={"reason": "Filter test", "hospital_id": hospital_id},
         headers={"Authorization": f"Bearer {patient_token}"},
     )
 
-    staff_token, _ = await _register(async_client, "stafffilter@example.com", "hospital_staff")
     resp = await async_client.get(
         "/api/appointments?status=pending&sort=desc",
         headers={"Authorization": f"Bearer {staff_token}"},

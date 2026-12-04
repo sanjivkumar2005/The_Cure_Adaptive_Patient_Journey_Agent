@@ -1,4 +1,4 @@
-"""Tests covering hospital dashboard endpoints."""
+"""Tests covering hospital dashboard endpoints (all scoped to the caller's hospital)."""
 
 import pytest
 
@@ -14,9 +14,15 @@ async def _register(client, email, role="patient"):
     return data["access_token"], data["user_id"]
 
 
+async def _get_hospital_id(client, token: str) -> str:
+    resp = await client.get("/api/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert resp.status_code == 200
+    return resp.json()["organization_id"]
+
+
 @pytest.mark.asyncio
 async def test_hospital_dashboard_stats(async_client):
-    """Covers hospital router dashboard/stats."""
+    """Covers hospital router dashboard/stats (hospital-scoped)."""
     staff_token, _ = await _register(async_client, "hospstats@example.com", "hospital_staff")
     resp = await async_client.get(
         "/api/hospital/dashboard/stats",
@@ -32,7 +38,7 @@ async def test_hospital_dashboard_stats(async_client):
 
 @pytest.mark.asyncio
 async def test_hospital_weekly_appointments(async_client):
-    """Covers hospital router dashboard/weekly-appointments."""
+    """Covers hospital router dashboard/weekly-appointments (hospital-scoped)."""
     staff_token, _ = await _register(async_client, "hospweekly@example.com", "hospital_staff")
     resp = await async_client.get(
         "/api/hospital/dashboard/weekly-appointments",
@@ -46,7 +52,7 @@ async def test_hospital_weekly_appointments(async_client):
 
 @pytest.mark.asyncio
 async def test_hospital_list_doctors(async_client):
-    """Covers hospital router /doctors list."""
+    """Covers hospital router /doctors list (scoped to caller's hospital)."""
     staff_token, _ = await _register(async_client, "hospdoctors@example.com", "hospital_staff")
     resp = await async_client.get(
         "/api/hospital/doctors",
@@ -65,3 +71,48 @@ async def test_patient_cannot_access_hospital_dashboard(async_client):
         headers={"Authorization": f"Bearer {patient_token}"},
     )
     assert resp.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_doctor_create_via_hospital_staff(async_client):
+    """Hospital staff can create a doctor account at their hospital."""
+    staff_token, _ = await _register(async_client, "hospcreatestf@example.com", "hospital_staff")
+    resp = await async_client.post(
+        "/api/doctors",
+        json={
+            "email": "newdoctor@example.com",
+            "password": "docpass123",
+            "specialisation": "Neurology",
+            "license_number": "LIC-999",
+        },
+        headers={"Authorization": f"Bearer {staff_token}"},
+    )
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["specialisation"] == "Neurology"
+
+
+@pytest.mark.asyncio
+async def test_doctor_update_via_hospital_staff(async_client):
+    """Hospital staff can update a doctor in their hospital."""
+    staff_token, _ = await _register(async_client, "hospupdstf@example.com", "hospital_staff")
+    # First create a doctor via the endpoint
+    create_resp = await async_client.post(
+        "/api/doctors",
+        json={
+            "email": "updateddoctor@example.com",
+            "password": "docpass123",
+        },
+        headers={"Authorization": f"Bearer {staff_token}"},
+    )
+    assert create_resp.status_code == 201
+    doctor_id = create_resp.json()["id"]
+
+    resp = await async_client.put(
+        f"/api/doctors/{doctor_id}",
+        json={"specialisation": "Cardiology", "is_available": False},
+        headers={"Authorization": f"Bearer {staff_token}"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["specialisation"] == "Cardiology"
+    assert resp.json()["is_available"] is False
