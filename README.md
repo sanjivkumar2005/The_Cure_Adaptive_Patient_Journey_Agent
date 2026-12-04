@@ -77,6 +77,16 @@ flutter run   # Android emulator must be running
 
 The Android emulator reaches the backend at `http://10.0.2.2:8000`.
 
+## Local Docker
+
+Start the PostgreSQL database and backend API together with Docker Compose:
+
+```bash
+docker compose up -d db backend
+```
+
+The database is exposed on port 54322 (matching `DATABASE_URL` in `.env.example`), and the API is exposed on port 8000. Use `docker compose down` to stop and `docker compose down -v` to also remove the persistent `pgdata` volume.
+
 ## Running Tests
 
 ```bash

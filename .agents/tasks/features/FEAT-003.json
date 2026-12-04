@@ -2,7 +2,7 @@
   "id": "FEAT-003",
   "type": "feat",
   "description": "Close the non-blocking findings: local Docker wiring (docker-compose.yml + docker-compose.override.yml + backend Dockerfile), code-split the React portal to clear the Vite chunk-size warning (839 KB main bundle), and write docs/architecture.md + docs/database.md. Independent of FEAT-001/002 in code, but runs last so the docs can describe the finalized tenant-scoping architecture.",
-  "status": "pending",
+  "status": "completed",
   "steps": [
     "Create backend/Dockerfile: python:3.11-slim, copy requirements.txt, pip install, copy app, CMD uvicorn app.main:app --host 0.0.0.0 --port 8000.",
     "Create root docker-compose.yml: service db (postgres:16, POSTGRES_USER postgres, POSTGRES_PASSWORD postgres, POSTGRES_DB postgres, port 54322 matching DATABASE_URL in .env.example) and service backend (build ./backend, env_file backend/.env, port 8000, depends_on db).",
@@ -22,5 +22,5 @@
     "Select-String -Path supabase-local\\supabase\\migrations\\*.sql -Pattern 'CREATE TABLE' — table count matches docs/database.md"
   ],
   "blocked_reason": null,
-  "findings": ""
+  "findings": "All steps completed. backend/Dockerfile created (python:3.11-slim, uvicorn on port 8000). docker-compose.yml and docker-compose.override.yml created and YAML-validated via Python yaml.safe_load (Docker Desktop absent). README.md 'Local Docker' section added. App.tsx refactored to React.lazy for RegisterPage, HospitalLayout, InsuranceLayout inside Suspense — npm run build passes with zero errors, no chunk-size warning, 6 JS chunks in dist (main bundle reduced to 325 KB). docs/architecture.md and docs/database.md created; 19 CREATE TABLE statements confirmed against migration file, all tables listed with tenant-isolation column semantics documented."
 }
