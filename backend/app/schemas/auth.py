@@ -5,9 +5,19 @@ from typing import Optional
 class RegisterRequest(BaseModel):
     email: EmailStr
     password: str
-    role: str  # patient | hospital_staff | insurance_staff
+    role: str  # patient | hospital_staff | insurance_staff | doctor | admin
     # Optional profile fields
     full_name: Optional[str] = None
+    # Organization fields (sent by the web register page for staff/doctor roles)
+    organization_name: Optional[str] = None
+    registration_number: Optional[str] = None
+    address: Optional[str] = None
+    phone: Optional[str] = None
+    contact_email: Optional[str] = None
+    contact_phone: Optional[str] = None
+    job_title: Optional[str] = None
+    specialisation: Optional[str] = None
+    license_number: Optional[str] = None
 
 
 class LoginRequest(BaseModel):
@@ -20,6 +30,7 @@ class TokenResponse(BaseModel):
     token_type: str = "bearer"
     role: str
     user_id: str
+    user: Optional["UserOut"] = None
 
 
 class UserOut(BaseModel):
@@ -28,3 +39,7 @@ class UserOut(BaseModel):
     id: str
     email: str
     role: str
+    full_name: Optional[str] = None
+    job_title: Optional[str] = None
+    organization_id: Optional[str] = None
+    organization_name: Optional[str] = None

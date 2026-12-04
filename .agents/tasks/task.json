@@ -1,14 +1,7 @@
 {
-  "task_id": "task-the-cure-apja",
-  "task_description": "Build THE CURE – Autonomous Patient Journey Agent (APJA): a full-stack healthcare coordination platform comprising a FastAPI backend with LangGraph AI agents, a shared Hospital+Insurance React/TypeScript/Tailwind website, a Flutter patient mobile app (Android), Supabase local PostgreSQL database, Tesseract OCR service, and a Pytest test suite.",
-  "status": "pending",
-  "feature_order": [
-    "FEAT-001",
-    "FEAT-002",
-    "FEAT-003",
-    "FEAT-004",
-    "FEAT-005",
-    "FEAT-006"
-  ],
+  "task_id": "task-the-cure-tenant-isolation-fix",
+  "task_description": "Remediate the 3 blocking security findings from the final review: (1) enforce hospital/company tenant isolation in the backend query layer, (2) fix organization registration so staff get org linkage, (3) fail closed when insurance staff have no company; plus the non-blocking items: docker-compose.override.yml, web code-splitting, architecture/database docs. Full details in .agents/tasks/plan.md and .agents/tasks/final-review.md.",
+  "status": "in_progress",
+  "feature_order": ["FEAT-001", "FEAT-002", "FEAT-003"],
   "blocked_reason": null
 }

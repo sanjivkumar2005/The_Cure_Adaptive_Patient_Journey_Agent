@@ -23,5 +23,8 @@ async def login(req: LoginRequest, db: AsyncSession = Depends(get_db)):
 
 
 @router.get("/me", response_model=UserOut)
-async def me(current_user=Depends(get_current_user)):
-    return current_user
+async def me(
+    current_user=Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await auth_service.build_user_out(db, current_user)

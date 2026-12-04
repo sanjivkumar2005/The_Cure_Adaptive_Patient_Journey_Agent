@@ -40,7 +40,13 @@ async def test_non_patient_cannot_access_patient_me(async_client):
     # Register as hospital_staff
     reg = await async_client.post(
         "/api/auth/register",
-        json={"email": "staff@example.com", "password": "pass", "role": "hospital_staff"},
+        json={
+            "email": "staff@example.com",
+            "password": "pass",
+            "role": "hospital_staff",
+            "organization_name": "Org staff@example.com",
+            "registration_number": "REG-staff@example.com",
+        },
     )
     token = reg.json()["access_token"]
     resp = await async_client.get(

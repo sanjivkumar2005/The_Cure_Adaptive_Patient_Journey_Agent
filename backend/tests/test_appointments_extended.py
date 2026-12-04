@@ -5,10 +5,11 @@ from datetime import datetime, timezone
 
 
 async def _register(client, email, role="patient"):
-    resp = await client.post(
-        "/api/auth/register",
-        json={"email": email, "password": "pass1234", "role": role},
-    )
+    payload = {"email": email, "password": "pass1234", "role": role}
+    if role in ("hospital_staff", "insurance_staff", "doctor"):
+        payload["organization_name"] = f"Org {email}"
+        payload["registration_number"] = f"REG-{email}"
+    resp = await client.post("/api/auth/register", json=payload)
     assert resp.status_code == 201
     data = resp.json()
     return data["access_token"], data["user_id"]

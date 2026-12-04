@@ -52,7 +52,13 @@ class TestRBAC:
         # Register a hospital_staff user, then try to access patient-only route
         reg = await async_client.post(
             "/api/auth/register",
-            json={"email": "rbac_staff@example.com", "password": "pass1234", "role": "hospital_staff"},
+            json={
+                "email": "rbac_staff@example.com",
+                "password": "pass1234",
+                "role": "hospital_staff",
+                "organization_name": "Org rbac_staff@example.com",
+                "registration_number": "REG-rbac_staff@example.com",
+            },
         )
         assert reg.status_code == 201
         token = reg.json()["access_token"]

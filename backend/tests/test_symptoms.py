@@ -47,7 +47,13 @@ async def test_my_history_returns_list(async_client):
 async def test_non_patient_cannot_report_symptom(async_client):
     reg = await async_client.post(
         "/api/auth/register",
-        json={"email": "staffsym@example.com", "password": "pass", "role": "hospital_staff"},
+        json={
+            "email": "staffsym@example.com",
+            "password": "pass",
+            "role": "hospital_staff",
+            "organization_name": "Org staffsym@example.com",
+            "registration_number": "REG-staffsym@example.com",
+        },
     )
     token = reg.json()["access_token"]
     resp = await async_client.post(

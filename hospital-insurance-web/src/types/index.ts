@@ -4,6 +4,8 @@ export interface User {
   full_name: string
   role: 'hospital_staff' | 'insurance_staff' | 'patient'
   job_title?: string
+  organization_id?: string
+  organization_name?: string
   is_active: boolean
   created_at: string
 }
