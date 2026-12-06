@@ -17,6 +17,11 @@ class PrescriptionsScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Prescriptions')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => context.push('/prescriptions/upload'),
+        icon: const Icon(Icons.upload_file),
+        label: const Text('Upload Rx'),
+      ),
       body: state.isLoading
           ? const Center(child: CircularProgressIndicator())
           : state.error != null
@@ -27,82 +32,70 @@ class PrescriptionsScreen extends ConsumerWidget {
           )
           : state.prescriptions.isEmpty
           ? const EmptyStateView(
-            message: 'No prescriptions yet.',
+            message: 'No prescriptions yet. Tap Upload Rx to add one.',
             icon: Icons.description_outlined,
           )
-          : ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: state.prescriptions.length,
-            itemBuilder: (context, index) {
-              final prescription = state.prescriptions[index];
-              final confidencePct =
-                  (prescription.confidence * 100).round();
+          : RefreshIndicator(
+            onRefresh: () =>
+                ref.read(prescriptionProvider.notifier).fetchPrescriptions(),
+            child: ListView.builder(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
+              itemCount: state.prescriptions.length,
+              itemBuilder: (context, index) {
+                final prescription = state.prescriptions[index];
+                final confidencePct = (prescription.confidence * 100).round();
 
-              return Card(
-                margin: const EdgeInsets.only(bottom: 10),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () => context.go(
-                    '/prescriptions/${prescription.id}',
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment:
-                              MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                prescription.doctorName,
-                                style: Theme.of(
-                                  context,
-                                ).textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                  color: AppTheme.textPrimary,
+                return Card(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => context.push('/prescriptions/${prescription.id}'),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  prescription.doctorName,
+                                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    color: AppTheme.textPrimary,
+                                  ),
                                 ),
                               ),
-                            ),
-                            StatusBadge(
-                              status: prescription.verificationStatus,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          DateFormat(
-                            'dd MMM yyyy',
-                          ).format(prescription.issuedDate),
-                          style: Theme.of(
-                            context,
-                          ).textTheme.bodySmall?.copyWith(
-                            color: AppTheme.textSecondary,
+                              StatusBadge(status: prescription.verificationStatus),
+                            ],
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
+                          const SizedBox(height: 6),
+                          Text(
+                            '${DateFormat('dd MMM yyyy').format(prescription.issuedDate)} • ${prescription.medicinesCountLabel}',
+                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              color: AppTheme.textSecondary,
+                            ),
+                          ),
+                          if (confidencePct > 0) ...[
+                            const SizedBox(height: 6),
                             Text(
-                              'OCR: $confidencePct%',
-                              style: Theme.of(
-                                context,
-                              ).textTheme.bodySmall?.copyWith(
+                              'OCR Confidence: $confidencePct%',
+                              style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                 color: prescription.confidence < 0.6
                                     ? const Color(0xFFF59E0B)
-                                    : AppTheme.textSecondary,
+                                    : AppTheme.medicalTeal,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                           ],
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
     );
   }

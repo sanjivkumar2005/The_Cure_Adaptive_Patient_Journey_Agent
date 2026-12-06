@@ -1,56 +1,79 @@
 import logging
 from typing import List
 
-from fastapi import APIRouter, BackgroundTasks, Depends
+from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.agents.symptom_agent import run_symptom_analysis
 from app.database import get_db
-from app.schemas.symptom import SymptomCreate, SymptomOut
+from app.models.symptom import SymptomAnalysis
+from app.schemas.symptom import SymptomAnalysisOut, SymptomCreate, SymptomOut
 from app.security.rbac import require_role
-from app.services import symptom_service
+from app.services import journey_service, symptom_service
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/symptoms", tags=["symptoms"])
 
 
-async def _run_analysis(symptom_id: str, symptom_text: str):
-    from app.database import AsyncSessionLocal
-    from app.agents.symptom_agent import run_symptom_analysis
-    from app.models.symptom import SymptomAnalysis
-    try:
-        result = run_symptom_analysis(symptom_text, {})
-        async with AsyncSessionLocal() as db:
-            analysis = SymptomAnalysis(
-                symptom_id=symptom_id,
-                agent_assessment=result.assessment,
-                recommended_actions=result.recommended_actions,
-                urgency_level=result.urgency_level,
-            )
-            db.add(analysis)
-            await db.commit()
-    except Exception as exc:
-        logger.error("Symptom analysis failed for %s: %s", symptom_id, exc)
-
-
 @router.post("", response_model=SymptomOut, status_code=201)
 async def report_symptom(
     data: SymptomCreate,
-    background_tasks: BackgroundTasks,
     current_user=Depends(require_role("patient")),
     db: AsyncSession = Depends(get_db),
 ):
     symptom = await symptom_service.create_symptom(db, current_user.id, data)
-    background_tasks.add_task(_run_analysis, symptom.id, symptom.description)
+
+    # Run AI triage synchronously so the patient gets immediate actionable results
+    combined_text = data.description
+    if data.selected_symptoms:
+        combined_text = f"{', '.join(data.selected_symptoms)}. {data.description}"
+    if data.duration:
+        combined_text += f" (Duration: {data.duration})"
+
+    result = run_symptom_analysis(
+        combined_text,
+        {"language": data.language_used},
+        severity_score=symptom.severity_score or 5,
+    )
+
+    analysis = SymptomAnalysis(
+        symptom_id=symptom.id,
+        agent_assessment=result.assessment,
+        recommended_actions=result.recommended_actions,
+        urgency_level=result.urgency_level,
+        recommended_specialty=result.specialisation_needed,
+        emergency_warning=result.emergency_warning,
+    )
+    db.add(analysis)
+    symptom.ai_assessment = result.model_dump()
+    await db.commit()
+    await db.refresh(analysis)
+
+    # Advance journey state quietly
+    try:
+        await journey_service.advance_phase(db, current_user.id, "appointment")
+    except Exception:
+        pass
+
+    docs, hosps = await symptom_service.get_matching_doctors_and_hospitals(
+        db, result.specialisation_needed
+    )
+
     return SymptomOut(
-        id=symptom.id,
-        patient_id=symptom.patient_id,
+        id=str(symptom.id),
+        patient_id=str(symptom.patient_id),
         description=symptom.description,
-        severity=symptom.severity,
+        severity=symptom.severity_score or symptom.severity,
+        severity_score=symptom.severity_score,
+        duration=symptom.duration,
+        selected_symptoms=list(symptom.selected_symptoms or []),
         reported_at=symptom.reported_at,
         voice_input_used=symptom.voice_input_used,
         language_used=symptom.language_used,
-        analysis=None,
+        analysis=SymptomAnalysisOut.model_validate(analysis),
+        recommended_doctors=docs,
+        recommended_hospitals=hosps,
     )
 
 
@@ -60,16 +83,23 @@ async def my_history(
     db: AsyncSession = Depends(get_db),
 ):
     rows = await symptom_service.get_history(db, current_user.id)
-    return [
-        SymptomOut(
-            id=row["symptom"].id,
-            patient_id=row["symptom"].patient_id,
-            description=row["symptom"].description,
-            severity=row["symptom"].severity,
-            reported_at=row["symptom"].reported_at,
-            voice_input_used=row["symptom"].voice_input_used,
-            language_used=row["symptom"].language_used,
-            analysis=row["analysis"],
+    out = []
+    for row in rows:
+        s = row["symptom"]
+        a = row["analysis"]
+        out.append(
+            SymptomOut(
+                id=str(s.id),
+                patient_id=str(s.patient_id),
+                description=s.description,
+                severity=s.severity_score or s.severity,
+                severity_score=s.severity_score,
+                duration=s.duration,
+                selected_symptoms=list(s.selected_symptoms or []),
+                reported_at=s.reported_at,
+                voice_input_used=s.voice_input_used,
+                language_used=s.language_used,
+                analysis=SymptomAnalysisOut.model_validate(a) if a else None,
+            )
         )
-        for row in rows
-    ]
+    return out

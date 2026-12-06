@@ -1,4 +1,5 @@
 import logging
+import uuid
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,14 +14,10 @@ from fastapi import HTTPException, status
 logger = logging.getLogger(__name__)
 
 VALID_ROLES = {"patient", "hospital_staff", "insurance_staff", "doctor", "admin"}
-
-# Roles that require an organization
 _ORG_REQUIRED_ROLES = {"hospital_staff", "insurance_staff", "doctor"}
 
 
 async def _resolve_or_create_hospital(db: AsyncSession, req: RegisterRequest) -> Hospital:
-    """Return an existing Hospital (match on registration_number, then name) or create one."""
-    # 1. Match on registration_number
     result = await db.execute(
         select(Hospital).where(Hospital.registration_number == req.registration_number)
     )
@@ -28,7 +25,6 @@ async def _resolve_or_create_hospital(db: AsyncSession, req: RegisterRequest) ->
     if hospital:
         return hospital
 
-    # 2. Match on exact name
     result = await db.execute(
         select(Hospital).where(Hospital.name == req.organization_name)
     )
@@ -36,12 +32,14 @@ async def _resolve_or_create_hospital(db: AsyncSession, req: RegisterRequest) ->
     if hospital:
         return hospital
 
-    # 3. Create
     hospital = Hospital(
         name=req.organization_name,
         registration_number=req.registration_number,
         address=req.address,
+        city=req.city,
         phone=req.phone,
+        email=req.contact_email or req.email,
+        is_active=True,
     )
     db.add(hospital)
     await db.flush()
@@ -51,8 +49,6 @@ async def _resolve_or_create_hospital(db: AsyncSession, req: RegisterRequest) ->
 async def _resolve_or_create_insurance_company(
     db: AsyncSession, req: RegisterRequest
 ) -> InsuranceCompany:
-    """Return an existing InsuranceCompany or create one."""
-    # 1. Match on registration_number
     result = await db.execute(
         select(InsuranceCompany).where(
             InsuranceCompany.registration_number == req.registration_number
@@ -62,7 +58,6 @@ async def _resolve_or_create_insurance_company(
     if company:
         return company
 
-    # 2. Match on exact name
     result = await db.execute(
         select(InsuranceCompany).where(InsuranceCompany.name == req.organization_name)
     )
@@ -70,12 +65,13 @@ async def _resolve_or_create_insurance_company(
     if company:
         return company
 
-    # 3. Create
     company = InsuranceCompany(
         name=req.organization_name,
         registration_number=req.registration_number,
-        contact_email=req.contact_email,
-        contact_phone=req.contact_phone,
+        contact_email=req.contact_email or req.email,
+        contact_phone=req.contact_phone or req.phone,
+        address=req.address,
+        is_active=True,
     )
     db.add(company)
     await db.flush()
@@ -89,7 +85,6 @@ async def register(db: AsyncSession, req: RegisterRequest) -> User:
             detail=f"Invalid role '{req.role}'. Choose from: {', '.join(sorted(VALID_ROLES))}",
         )
 
-    # Reject staff/doctor registrations that omit org fields
     if req.role in _ORG_REQUIRED_ROLES:
         if not req.organization_name or not req.registration_number:
             raise HTTPException(
@@ -97,25 +92,36 @@ async def register(db: AsyncSession, req: RegisterRequest) -> User:
                 detail="Organization name and registration number are required for staff registration",
             )
 
-    existing = await db.execute(select(User).where(User.email == req.email))
+    existing = await db.execute(select(User).where(User.email == req.email.lower().strip()))
     if existing.scalar_one_or_none():
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Email already registered",
         )
 
+    clean_email = req.email.lower().strip()
     user = User(
-        email=req.email,
+        email=clean_email,
         password_hash=hash_password(req.password),
         role=req.role,
     )
     db.add(user)
-    await db.flush()  # get user.id before creating profile
+    await db.flush()
 
     if req.role == "patient":
+        fallback_name = req.full_name or clean_email.split("@")[0].replace(".", " ").title()
+        norm_gender = req.gender.strip().lower() if req.gender else None
+        if norm_gender not in (None, "male", "female", "other"):
+            norm_gender = "other"
+        pat_num = f"PAT-{str(uuid.uuid4())[:8].upper()}"
         profile = PatientProfile(
             user_id=user.id,
-            full_name=req.full_name,
+            patient_number=pat_num,
+            full_name=fallback_name,
+            date_of_birth=req.date_of_birth,
+            phone=req.phone,
+            gender=norm_gender,
+            preferred_language=req.preferred_language or "en",
         )
         db.add(profile)
     elif req.role == "hospital_staff":
@@ -123,7 +129,9 @@ async def register(db: AsyncSession, req: RegisterRequest) -> User:
         staff = HospitalStaff(
             user_id=user.id,
             hospital_id=hospital.id,
-            job_title=req.job_title,
+            full_name=req.full_name,
+            job_title=req.job_title or "Hospital Administrator",
+            department="Administration",
         )
         db.add(staff)
     elif req.role == "insurance_staff":
@@ -131,7 +139,9 @@ async def register(db: AsyncSession, req: RegisterRequest) -> User:
         staff = InsuranceStaff(
             user_id=user.id,
             company_id=company.id,
-            job_title=req.job_title,
+            full_name=req.full_name,
+            job_title=req.job_title or "Insurance Claims Analyst",
+            department="Claims",
         )
         db.add(staff)
     elif req.role == "doctor":
@@ -139,8 +149,10 @@ async def register(db: AsyncSession, req: RegisterRequest) -> User:
         doctor = Doctor(
             user_id=user.id,
             hospital_id=hospital.id,
-            specialisation=req.specialisation,
+            full_name=req.full_name or clean_email.split("@")[0].title(),
+            specialisation=req.specialisation or "General Medicine",
             license_number=req.license_number,
+            email=clean_email,
         )
         db.add(doctor)
 
@@ -150,7 +162,6 @@ async def register(db: AsyncSession, req: RegisterRequest) -> User:
 
 
 async def build_user_out(db: AsyncSession, user: User) -> UserOut:
-    """Build an enriched UserOut with org id/name and full_name."""
     full_name: str | None = None
     job_title: str | None = None
     organization_id: str | None = None
@@ -173,9 +184,10 @@ async def build_user_out(db: AsyncSession, user: User) -> UserOut:
         row = result.first()
         if row:
             staff, hospital = row
+            full_name = staff.full_name or user.email.split("@")[0].title()
             job_title = staff.job_title
             if hospital:
-                organization_id = hospital.id
+                organization_id = str(hospital.id)
                 organization_name = hospital.name
 
     elif user.role == "insurance_staff":
@@ -191,9 +203,10 @@ async def build_user_out(db: AsyncSession, user: User) -> UserOut:
         row = result.first()
         if row:
             staff, company = row
+            full_name = staff.full_name or user.email.split("@")[0].title()
             job_title = staff.job_title
             if company:
-                organization_id = company.id
+                organization_id = str(company.id)
                 organization_name = company.name
 
     elif user.role == "doctor":
@@ -205,12 +218,13 @@ async def build_user_out(db: AsyncSession, user: User) -> UserOut:
         row = result.first()
         if row:
             doctor, hospital = row
+            full_name = doctor.full_name
             if hospital:
-                organization_id = hospital.id
+                organization_id = str(hospital.id)
                 organization_name = hospital.name
 
     return UserOut(
-        id=user.id,
+        id=str(user.id),
         email=user.email,
         role=user.role,
         full_name=full_name,
@@ -221,20 +235,47 @@ async def build_user_out(db: AsyncSession, user: User) -> UserOut:
 
 
 async def login(db: AsyncSession, req: LoginRequest) -> TokenResponse:
-    result = await db.execute(select(User).where(User.email == req.email))
+    clean_email = req.email.lower().strip()
+    result = await db.execute(select(User).where(User.email == clean_email))
     user = result.scalar_one_or_none()
     if not user or not verify_password(req.password, user.password_hash):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
         )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account has been deactivated",
+        )
 
-    token = create_access_token({"sub": user.id, "role": user.role})
+    token = create_access_token({"sub": str(user.id), "role": user.role})
     user_out = await build_user_out(db, user)
     return TokenResponse(
         access_token=token,
         token_type="bearer",
         role=user.role,
-        user_id=user.id,
+        user_id=str(user.id),
         user=user_out,
     )
+
+
+async def reset_password(db: AsyncSession, email: str, new_password: str | None) -> dict:
+    clean_email = email.lower().strip()
+    result = await db.execute(select(User).where(User.email == clean_email))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No account found with that email address",
+        )
+    if new_password:
+        if len(new_password) < 8:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="New password must be at least 8 characters",
+            )
+        user.password_hash = hash_password(new_password)
+        await db.commit()
+        return {"message": "Password updated successfully. You can now sign in."}
+    return {"message": "Account verified. Enter your new password to complete reset."}

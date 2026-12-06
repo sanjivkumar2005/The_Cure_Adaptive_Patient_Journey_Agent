@@ -9,6 +9,8 @@ export interface LoginRequest {
 export interface LoginResponse {
   access_token: string
   token_type: string
+  role: string
+  user_id: string
   user: User
 }
 
@@ -21,6 +23,7 @@ export interface RegisterRequest {
   organization_name: string
   registration_number: string
   address?: string
+  city?: string
   phone?: string
   contact_email?: string
   contact_phone?: string
@@ -31,7 +34,15 @@ export async function login(data: LoginRequest): Promise<LoginResponse> {
   return res.data
 }
 
-export async function register(data: RegisterRequest): Promise<User> {
-  const res = await axiosClient.post<User>('/api/auth/register', data)
+export async function register(data: RegisterRequest): Promise<LoginResponse> {
+  const res = await axiosClient.post<LoginResponse>('/api/auth/register', data)
+  return res.data
+}
+
+export async function forgotPassword(email: string, newPassword?: string): Promise<{ message: string }> {
+  const res = await axiosClient.post<{ message: string }>('/api/auth/forgot-password', {
+    email,
+    new_password: newPassword,
+  })
   return res.data
 }

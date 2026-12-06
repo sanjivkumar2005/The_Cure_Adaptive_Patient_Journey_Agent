@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:the_cure/features/symptoms/screens/symptom_report_screen.dart';
-import 'package:the_cure/features/symptoms/providers/symptom_provider.dart';
 
 void main() {
   group('SymptomReportScreen', () {
@@ -20,15 +19,16 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tester.pump();
 
-      // Find and tap Submit button
-      final submitBtn = find.text('Submit');
+      // Find and tap Analyze Symptoms button
+      final submitBtn = find.text('Analyze Symptoms');
       expect(submitBtn, findsOneWidget);
+      await tester.ensureVisible(submitBtn);
       await tester.tap(submitBtn);
       await tester.pump();
 
       // Expect validation error text
       expect(
-        find.text('Please describe your symptoms before submitting.'),
+        find.text('Please select or describe your symptoms.'),
         findsOneWidget,
       );
     });

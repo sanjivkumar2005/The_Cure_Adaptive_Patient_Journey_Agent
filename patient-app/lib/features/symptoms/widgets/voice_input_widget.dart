@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import '../../../app/theme.dart';
 
@@ -25,6 +26,7 @@ class _VoiceInputWidgetState extends State<VoiceInputWidget>
   bool _speechAvailable = false;
   bool _initialized = false;
   String _liveText = '';
+  String? _statusMessage;
 
   late AnimationController _pulseController;
   late Animation<double> _pulseAnimation;
@@ -36,7 +38,7 @@ class _VoiceInputWidgetState extends State<VoiceInputWidget>
       duration: const Duration(milliseconds: 800),
       vsync: this,
     );
-    _pulseAnimation = Tween<double>(begin: 1.0, end: 1.3).animate(
+    _pulseAnimation = Tween<double>(begin: 1.0, end: 1.25).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
     _initSpeech();
@@ -44,12 +46,29 @@ class _VoiceInputWidgetState extends State<VoiceInputWidget>
 
   Future<void> _initSpeech() async {
     try {
+      final micStatus = await Permission.microphone.request();
+      if (!micStatus.isGranted) {
+        if (mounted) {
+          setState(() {
+            _speechAvailable = false;
+            _initialized = true;
+            _statusMessage = 'Microphone permission denied. Please type your symptoms below.';
+          });
+        }
+        return;
+      }
+
       _speechAvailable = await _speech.initialize(
         onError: (error) {
-          setState(() => _isListening = false);
+          if (!mounted) return;
+          setState(() {
+            _isListening = false;
+            _statusMessage = 'Voice recognition error (${error.errorMsg}). You can type below.';
+          });
           _pulseController.stop();
         },
         onStatus: (status) {
+          if (!mounted) return;
           if (status == 'done' || status == 'notListening') {
             setState(() => _isListening = false);
             _pulseController.stop();
@@ -59,88 +78,89 @@ class _VoiceInputWidgetState extends State<VoiceInputWidget>
     } catch (_) {
       _speechAvailable = false;
     }
-    setState(() => _initialized = true);
-
-    if (!_speechAvailable && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Voice input unavailable. Please type your symptoms.',
-          ),
-        ),
-      );
+    if (mounted) {
+      setState(() {
+        _initialized = true;
+        if (!_speechAvailable) {
+          _statusMessage = 'Speech service unavailable on this device. Manual text entry is ready.';
+        }
+      });
     }
+  }
+
+  Future<String?> _resolveLocale(String target) async {
+    final locales = await _speech.locales();
+    if (locales.isEmpty) {
+      // Some Android speech engines accept standard BCP-47 tags even when locales() is empty
+      return target.replaceAll('_', '-');
+    }
+    final normalizedTarget = target.replaceAll('_', '-').toLowerCase();
+    final langPrefix = normalizedTarget.split('-').first;
+
+    for (final l in locales) {
+      if (l.localeId.replaceAll('_', '-').toLowerCase() == normalizedTarget) {
+        return l.localeId;
+      }
+    }
+    for (final l in locales) {
+      if (l.localeId.replaceAll('_', '-').toLowerCase().startsWith(langPrefix)) {
+        return l.localeId;
+      }
+    }
+    return null;
   }
 
   Future<void> _toggleListening() async {
     if (!_speechAvailable) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Voice input unavailable. Please type your symptoms.',
-          ),
-        ),
-      );
-      return;
+      await _initSpeech();
+      if (!_speechAvailable) return;
     }
 
     if (_isListening) {
       await _speech.stop();
+      if (_liveText.trim().isNotEmpty) {
+        widget.onTranscription(_liveText.trim());
+      }
       setState(() => _isListening = false);
       _pulseController.stop();
-    } else {
-      // Check if locale is available
-      final locales = await _speech.locales();
-      final localeIds = locales.map((l) => l.localeId).toList();
-      final targetLocale = widget.selectedLocale;
-
-      // Try exact match, then prefix match (e.g. en_IN → en)
-      String? resolvedLocale;
-      if (localeIds.contains(targetLocale)) {
-        resolvedLocale = targetLocale;
-      } else {
-        final prefix = targetLocale.split('_').first;
-        final match = localeIds
-            .where((id) => id.startsWith(prefix))
-            .toList();
-        if (match.isNotEmpty) {
-          resolvedLocale = match.first;
-        }
-      }
-
-      if (resolvedLocale == null) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'Voice input unavailable for ${widget.selectedLocale}. Please type your symptoms.',
-              ),
-            ),
-          );
-        }
-        return;
-      }
-
-      setState(() {
-        _isListening = true;
-        _liveText = '';
-      });
-      _pulseController.repeat(reverse: true);
-
-      await _speech.listen(
-        localeId: resolvedLocale,
-        onResult: (result) {
-          setState(() => _liveText = result.recognizedWords);
-          if (result.finalResult) {
-            widget.onTranscription(result.recognizedWords);
-            setState(() => _isListening = false);
-            _pulseController.stop();
-          }
-        },
-        listenFor: const Duration(seconds: 30),
-        pauseFor: const Duration(seconds: 4),
-      );
+      return;
     }
+
+    final resolvedLocale = await _resolveLocale(widget.selectedLocale);
+    if (resolvedLocale == null) {
+      if (mounted) {
+        final isTamil = widget.selectedLocale.startsWith('ta');
+        setState(() {
+          _statusMessage = isTamil
+              ? 'Tamil voice pack (ta-IN) not installed on device. Please type in Tamil or English below.'
+              : 'Selected voice language unavailable. Please type your symptoms below.';
+        });
+      }
+      return;
+    }
+
+    setState(() {
+      _isListening = true;
+      _liveText = '';
+      _statusMessage = null;
+    });
+    _pulseController.repeat(reverse: true);
+
+    await _speech.listen(
+      localeId: resolvedLocale,
+      listenMode: stt.ListenMode.dictation,
+      onResult: (result) {
+        if (!mounted) return;
+        setState(() => _liveText = result.recognizedWords);
+        if (result.finalResult && result.recognizedWords.trim().isNotEmpty) {
+          widget.onTranscription(result.recognizedWords.trim());
+          setState(() => _isListening = false);
+          _pulseController.stop();
+        }
+      },
+      listenFor: const Duration(seconds: 30),
+      pauseFor: const Duration(seconds: 4),
+    );
   }
 
   @override
@@ -152,72 +172,48 @@ class _VoiceInputWidgetState extends State<VoiceInputWidget>
 
   @override
   Widget build(BuildContext context) {
+    final isTamil = widget.selectedLocale.startsWith('ta');
+
     if (!_initialized) {
       return const SizedBox(
         height: 48,
-        child: Center(
-          child: SizedBox(
-            width: 20,
-            height: 20,
-            child: CircularProgressIndicator(strokeWidth: 2),
-          ),
-        ),
+        child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
       );
     }
 
-    return Column(
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              'Language: ',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: AppTheme.textSecondary,
-              ),
-            ),
-            TextButton(
-              onPressed: () => widget.onLanguageChanged('en_IN'),
-              style: TextButton.styleFrom(
-                foregroundColor:
-                    widget.selectedLocale == 'en_IN'
-                        ? AppTheme.medicalBlue
-                        : AppTheme.textSecondary,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-              ),
-              child: Text(
-                'EN',
-                style: TextStyle(
-                  fontWeight:
-                      widget.selectedLocale == 'en_IN'
-                          ? FontWeight.bold
-                          : FontWeight.normal,
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                'Voice & Input Language:',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: AppTheme.textSecondary,
                 ),
               ),
-            ),
-            TextButton(
-              onPressed: () => widget.onLanguageChanged('ta_IN'),
-              style: TextButton.styleFrom(
-                foregroundColor:
-                    widget.selectedLocale == 'ta_IN'
-                        ? AppTheme.medicalBlue
-                        : AppTheme.textSecondary,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                label: const Text('English'),
+                selected: !isTamil,
+                onSelected: (_) => widget.onLanguageChanged('en_IN'),
               ),
-              child: Text(
-                'TA',
-                style: TextStyle(
-                  fontWeight:
-                      widget.selectedLocale == 'ta_IN'
-                          ? FontWeight.bold
-                          : FontWeight.normal,
-                ),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                label: const Text('தமிழ் (Tamil)'),
+                selected: isTamil,
+                onSelected: (_) => widget.onLanguageChanged('ta_IN'),
               ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        if (_speechAvailable) ...[
+            ],
+          ),
+          const SizedBox(height: 12),
           GestureDetector(
             onTap: _toggleListening,
             child: AnimatedBuilder(
@@ -229,17 +225,15 @@ class _VoiceInputWidgetState extends State<VoiceInputWidget>
                     width: 64,
                     height: 64,
                     decoration: BoxDecoration(
-                      color:
-                          _isListening
-                              ? AppTheme.medicalBlue
-                              : AppTheme.medicalBlue.withOpacity(0.12),
+                      color: _isListening
+                          ? AppTheme.medicalTeal
+                          : AppTheme.medicalBlue.withOpacity(0.12),
                       shape: BoxShape.circle,
                     ),
                     child: Icon(
-                      _isListening ? Icons.mic : Icons.mic_none,
-                      color:
-                          _isListening ? Colors.white : AppTheme.medicalBlue,
-                      size: 28,
+                      _isListening ? Icons.stop_rounded : Icons.mic_rounded,
+                      color: _isListening ? Colors.white : AppTheme.medicalBlue,
+                      size: 30,
                     ),
                   ),
                 );
@@ -248,30 +242,39 @@ class _VoiceInputWidgetState extends State<VoiceInputWidget>
           ),
           const SizedBox(height: 8),
           Text(
-            _isListening ? 'Listening...' : 'Tap to speak',
+            _isListening
+                ? (isTamil ? 'கேட்கிறது... பேசவும்' : 'Listening... Speak now')
+                : (isTamil ? 'தமிழில் பேச தட்டவும்' : 'Tap mic to speak symptoms'),
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: AppTheme.textSecondary,
+              color: _isListening ? AppTheme.medicalTeal : AppTheme.textSecondary,
+              fontWeight: FontWeight.w600,
             ),
           ),
           if (_liveText.isNotEmpty) ...[
             const SizedBox(height: 8),
             Container(
+              width: double.infinity,
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
                 color: const Color(0xFFF1F5F9),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(10),
               ),
               child: Text(
                 _liveText,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: AppTheme.textPrimary,
-                  fontStyle: FontStyle.italic,
-                ),
+                style: const TextStyle(fontStyle: FontStyle.italic),
               ),
             ),
           ],
+          if (_statusMessage != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _statusMessage!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12, color: Color(0xFFB45309)),
+            ),
+          ],
         ],
-      ],
+      ),
     );
   }
 }

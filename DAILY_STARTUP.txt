@@ -1,0 +1,146 @@
+════════════════════════════════════════════════════════════════
+  📅 DAILY STARTUP - EVERY TIME YOU WORK
+════════════════════════════════════════════════════════════════
+
+IMPORTANT: Supabase commands (supabase start/reset) run ONCE only!
+          After first setup, you DON'T need them again!
+
+════════════════════════════════════════════════════════════════
+  ⚡ QUICK START (2 Minutes)
+════════════════════════════════════════════════════════════════
+
+STEP 1: Check Docker Desktop
+  - Look at system tray (bottom-right)
+  - Green whale icon = running ✅
+  - If not running: Open Docker Desktop, wait 60 seconds
+
+────────────────────────────────────────────────────────────────
+
+STEP 2: Check Supabase Status (Optional)
+  
+  cd d:\THE_CURE
+  supabase status
+
+  Shows RUNNING? → ✅ Perfect! Continue to Step 3
+  Shows STOPPED? → Run: supabase start (NO reset!)
+
+────────────────────────────────────────────────────────────────
+
+STEP 3: Start Backend (THIS YOU DO EVERY TIME)
+  
+  Option A - Double Click:
+    d:\THE_CURE\start-backend.bat
+
+  Option B - PowerShell:
+    cd d:\THE_CURE\backend
+    .\venv\Scripts\activate
+    uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+
+  Wait for: "Uvicorn running on http://0.0.0.0:8000"
+  ✅ Leave this window open!
+
+────────────────────────────────────────────────────────────────
+
+STEP 4: Start Website (Optional - if testing website)
+  
+  cd d:\THE_CURE\hospital-insurance-web
+  npm run dev
+
+  Wait for: "Local: http://localhost:5173/"
+  ✅ Leave this window open!
+
+────────────────────────────────────────────────────────────────
+
+STEP 5: Run Mobile App (Optional - if testing mobile)
+  
+  cd d:\THE_CURE\patient-app
+  flutter run -d 10BF5T2GFZ00144
+
+  Wait: 2-3 minutes (after first build)
+  ✅ App opens on your phone!
+
+════════════════════════════════════════════════════════════════
+  🧪 VERIFY EVERYTHING WORKS
+════════════════════════════════════════════════════════════════
+
+✅ Backend: http://localhost:8000/health → {"status":"ok"}
+✅ API Docs: http://localhost:8000/docs → Shows documentation
+✅ Database: http://localhost:54323 → Supabase Studio
+✅ Website: http://localhost:5173 → Login page
+
+════════════════════════════════════════════════════════════════
+  ⏱️ TIME BREAKDOWN
+════════════════════════════════════════════════════════════════
+
+First Time (Today):
+  Supabase setup: 2 mins (ONCE ONLY)
+  Backend start: 1 min
+  Website start: 1 min
+  Mobile build: 5 mins
+  ─────────────────
+  Total: ~9 mins
+
+Every Day After:
+  Backend start: 30 sec
+  Website start: 30 sec
+  Mobile run: 1-2 mins
+  ─────────────────
+  Total: ~3 mins
+
+════════════════════════════════════════════════════════════════
+  ❓ FAQ
+════════════════════════════════════════════════════════════════
+
+Q: Do I run "supabase start" every day?
+A: NO! Only if containers stopped. Check with: supabase status
+
+Q: Do I run "supabase db reset" every day?
+A: NO! NEVER! It deletes all your data. Run ONCE only (today).
+
+Q: What do I run every day?
+A: Just start backend! (start-backend.bat or uvicorn command)
+
+Q: Where is my data stored?
+A: In Docker volumes. Persists across restarts automatically.
+
+Q: Will I lose data if I restart my computer?
+A: NO! Docker preserves everything. Just start backend again.
+
+════════════════════════════════════════════════════════════════
+  🛑 STOPPING EVERYTHING
+════════════════════════════════════════════════════════════════
+
+When done working:
+
+1. Backend: Press Ctrl+C
+2. Website: Press Ctrl+C
+3. Mobile: Press 'q' in terminal
+
+Supabase/Docker: Leave running (or stop via Docker Desktop)
+
+════════════════════════════════════════════════════════════════
+  📌 REMEMBER
+════════════════════════════════════════════════════════════════
+
+ONCE (First Time):
+  ✅ supabase start
+  ✅ supabase db reset
+
+DAILY:
+  ✅ Start backend (always)
+  ✅ Start website (if needed)
+  ✅ Run mobile app (if needed)
+
+NEVER:
+  ❌ supabase db reset (unless you want fresh data)
+
+════════════════════════════════════════════════════════════════
+
+Your typical day:
+  1. Open Docker Desktop (if not auto-started)
+  2. Double-click: start-backend.bat
+  3. Start coding/testing!
+
+That's it! 🚀
+
+════════════════════════════════════════════════════════════════

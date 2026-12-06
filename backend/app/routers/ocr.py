@@ -1,8 +1,8 @@
-import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
 
+from app.agents.prescription_agent import run_prescription_analysis
 from app.config import settings
 from app.dependencies import get_current_user
 from app.ocr.processor import ocr_processor
@@ -12,17 +12,24 @@ from app.schemas.prescription import (
     OCRWordOut,
     UncertainFieldOut,
 )
+from app.services.storage_service import upload_to_supabase_storage
 
 router = APIRouter(prefix="/api/ocr", tags=["ocr"])
 
 
-def _to_ocr_result_out(result: OCRResult) -> OCRResultOut:
-    """Convert the internal OCRResult into the plan-mandated OCRResultOut."""
+def _to_ocr_result_out(
+    result: OCRResult,
+    file_path: str | None = None,
+    file_url: str | None = None,
+    file_name: str | None = None,
+    extracted_meds: list | None = None,
+) -> OCRResultOut:
     return OCRResultOut(
         raw_text=result.raw_text,
         structured_data={
             "words": [w.model_dump() for w in result.words],
             "page_number": result.page_number,
+            "medications": extracted_meds or [],
         },
         confidence_score=result.overall_confidence,
         uncertain_fields=[
@@ -34,6 +41,9 @@ def _to_ocr_result_out(result: OCRResult) -> OCRResultOut:
         words=[OCRWordOut(text=w.text, confidence=w.confidence) for w in result.words],
         page_number=result.page_number,
         overall_confidence=result.overall_confidence,
+        file_path=file_path,
+        file_url=file_url,
+        file_name=file_name,
     )
 
 
@@ -51,10 +61,13 @@ async def upload_document(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
     suffix = Path(filename).suffix.lower()
-    upload_dir = Path(settings.UPLOAD_DIR)
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    dest = upload_dir / f"{uuid.uuid4()}{suffix}"
-    dest.write_bytes(file_bytes)
+    stored = await upload_to_supabase_storage(
+        bucket="prescriptions",
+        file_bytes=file_bytes,
+        filename=filename,
+        content_type=file.content_type or "application/octet-stream",
+        folder=str(current_user.id),
+    )
 
     try:
         if suffix == ".pdf":
@@ -64,13 +77,22 @@ async def upload_document(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                     detail="PDF produced no pages",
                 )
-            # Return first page result; caller can iterate if needed
-            return _to_ocr_result_out(pages[0])
+            res = pages[0]
         else:
-            result = ocr_processor.extract_from_image(
+            res = ocr_processor.extract_from_image(
                 file_bytes, file.content_type or "image/png"
             )
-            return _to_ocr_result_out(result)
+        extracted = run_prescription_analysis(res.raw_text)
+        meds = [m.model_dump() for m in extracted.medications]
+        return _to_ocr_result_out(
+            res,
+            file_path=stored["storage_path"],
+            file_url=stored["url"],
+            file_name=filename,
+            extracted_meds=meds,
+        )
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

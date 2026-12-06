@@ -34,6 +34,12 @@ class Appointment(Base):
     status: Mapped[str] = mapped_column(String(30), default="pending", nullable=False)
     reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    rejection_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    consultation_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    appointment_type: Mapped[Optional[str]] = mapped_column(Text, default="in_person", nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_now, nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_now, onupdate=_now, nullable=False
     )

@@ -43,6 +43,11 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen>
           tabs: const [Tab(text: 'Upcoming'), Tab(text: 'Past')],
         ),
       ),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => context.push('/book-appointment'),
+        icon: const Icon(Icons.add),
+        label: const Text('Book Visit'),
+      ),
       body: state.isLoading
           ? const Center(child: CircularProgressIndicator())
           : state.error != null
@@ -56,11 +61,15 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen>
             children: [
               _AppointmentList(
                 appointments: state.upcoming,
-                emptyMessage: 'No upcoming appointments.',
+                emptyMessage: 'No upcoming appointments. Tap Book Visit to schedule one.',
+                onRefresh: () =>
+                    ref.read(appointmentProvider.notifier).fetchAppointments(),
               ),
               _AppointmentList(
                 appointments: state.past,
                 emptyMessage: 'No past appointments.',
+                onRefresh: () =>
+                    ref.read(appointmentProvider.notifier).fetchAppointments(),
               ),
             ],
           ),
@@ -71,10 +80,12 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen>
 class _AppointmentList extends StatelessWidget {
   final List<Appointment> appointments;
   final String emptyMessage;
+  final Future<void> Function() onRefresh;
 
   const _AppointmentList({
     required this.appointments,
     required this.emptyMessage,
+    required this.onRefresh,
   });
 
   @override
@@ -87,11 +98,9 @@ class _AppointmentList extends StatelessWidget {
     }
 
     return RefreshIndicator(
-      onRefresh: () async {
-        // Trigger from parent
-      },
+      onRefresh: onRefresh,
       child: ListView.builder(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
         itemCount: appointments.length,
         itemBuilder: (context, index) {
           final appointment = appointments[index];
@@ -112,8 +121,8 @@ class _AppointmentCard extends StatelessWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: () => context.go('/appointments/${appointment.id}'),
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => context.push('/appointments/${appointment.id}'),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Column(
@@ -144,7 +153,7 @@ class _AppointmentCard extends StatelessWidget {
               const SizedBox(height: 6),
               Row(
                 children: [
-                  Icon(
+                  const Icon(
                     Icons.access_time,
                     size: 14,
                     color: AppTheme.textSecondary,

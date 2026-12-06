@@ -2,14 +2,15 @@
 Insurance Claim Eligibility Agent.
 
 Three-node LangGraph:
-  1. 'check_policy'  – rule-based policy validation (no LLM)
-  2. 'assess_claim'  – LLM assessment of claim reasonableness
+  1. 'check_policy'  – rule-based policy & coverage validation (no LLM)
+  2. 'assess_claim'  – LLM assessment of claim reasonableness (when configured)
   3. 'validate'      – merges rule-based and LLM results into final output
 """
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+import logging
+from datetime import date, datetime
 from typing import Annotated
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -20,22 +21,17 @@ from typing_extensions import TypedDict
 
 from app.agents.llm import get_llm
 
+logger = logging.getLogger(__name__)
 
-# ---------------------------------------------------------------------------
-# Output schema
-# ---------------------------------------------------------------------------
 
 class ClaimEligibilityOutput(BaseModel):
     is_eligible: bool
-    confidence: float  # 0.0–1.0
+    confidence: float | None = None  # Only populated when model supports it
     reasons: list[str]
     recommended_amount: float | None = None
     flags: list[str]
+    model_name: str = "llama-3.3-70b-versatile"
 
-
-# ---------------------------------------------------------------------------
-# LLM partial output (used only in assess_claim node)
-# ---------------------------------------------------------------------------
 
 class _LLMAssessment(BaseModel):
     is_reasonable: bool
@@ -45,24 +41,17 @@ class _LLMAssessment(BaseModel):
     flags: list[str]
 
 
-# ---------------------------------------------------------------------------
-# Internal graph state
-# ---------------------------------------------------------------------------
-
 class _InsuranceState(TypedDict):
     messages: Annotated[list, add_messages]
     claim_data: dict
     policy_data: dict
     medical_data: dict
-    rule_eligible: bool           # set by check_policy
-    rule_reasons: list[str]       # reasons from rule check
+    rule_eligible: bool
+    rule_reasons: list[str]
+    rule_flags: list[str]
     llm_assessment: _LLMAssessment | None
     output: ClaimEligibilityOutput | None
 
-
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
 
 def _to_date(value: object) -> date | None:
     if value is None:
@@ -72,57 +61,62 @@ def _to_date(value: object) -> date | None:
     if isinstance(value, date):
         return value
     try:
-        return datetime.fromisoformat(str(value)).date()
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).date()
     except (ValueError, TypeError):
         return None
 
 
-# ---------------------------------------------------------------------------
-# Graph nodes
-# ---------------------------------------------------------------------------
+def _run_rule_checks(policy: dict, claim: dict) -> tuple[bool, list[str], list[str]]:
+    reasons: list[str] = []
+    flags: list[str] = []
+    eligible = True
+
+    if not policy.get("is_active", False):
+        eligible = False
+        reasons.append("Policy is inactive or expired.")
+        flags.append("policy_inactive")
+
+    valid_from = _to_date(policy.get("valid_from"))
+    valid_until = _to_date(policy.get("valid_until"))
+    submitted_date = _to_date(claim.get("submitted_at")) or date.today()
+
+    if valid_from is not None and submitted_date < valid_from:
+        eligible = False
+        reasons.append(f"Claim submitted ({submitted_date}) before policy start ({valid_from}).")
+        flags.append("before_coverage_start")
+
+    if valid_until is not None and submitted_date > valid_until:
+        eligible = False
+        reasons.append(f"Policy expired on {valid_until}; claim submitted on {submitted_date}.")
+        flags.append("policy_expired")
+
+    coverage_amt = float(policy.get("coverage_amount") or 0)
+    claimed_amt = float(claim.get("amount_claimed") or 0)
+    if claimed_amt <= 0:
+        eligible = False
+        reasons.append("Claimed amount must be greater than zero.")
+        flags.append("invalid_amount")
+    elif coverage_amt > 0 and claimed_amt > coverage_amt:
+        eligible = False
+        reasons.append(f"Claimed amount ({claimed_amt:,.2f}) exceeds policy coverage ({coverage_amt:,.2f}).")
+        flags.append("exceeds_coverage_limit")
+
+    if int(claim.get("documents_count") or 0) == 0:
+        flags.append("missing_supporting_documents")
+        reasons.append("No supporting medical/billing documents attached; manual review advised.")
+
+    return eligible, reasons, flags
+
 
 def _build_graph() -> StateGraph:
     llm = get_llm()
     structured_llm = llm.with_structured_output(_LLMAssessment)
 
     def check_policy(state: _InsuranceState) -> dict:
-        policy = state["policy_data"]
-        claim = state["claim_data"]
-        reasons: list[str] = []
-        eligible = True
-
-        is_active = policy.get("is_active", False)
-        if not is_active:
-            eligible = False
-            reasons.append("Policy is not active.")
-
-        valid_from = _to_date(policy.get("valid_from"))
-        valid_until = _to_date(policy.get("valid_until"))
-        submitted_at_raw = claim.get("submitted_at")
-        submitted_date: date | None = None
-
-        if submitted_at_raw is not None:
-            submitted_date = _to_date(submitted_at_raw)
-
-        today = date.today()
-        check_date = submitted_date or today
-
-        if valid_from is not None and check_date < valid_from:
-            eligible = False
-            reasons.append(
-                f"Claim submitted ({check_date}) before policy start date ({valid_from})."
-            )
-
-        if valid_until is not None and check_date > valid_until:
-            eligible = False
-            reasons.append(
-                f"Policy expired on {valid_until}; claim submitted on {check_date}."
-            )
-
-        return {"rule_eligible": eligible, "rule_reasons": reasons}
+        eligible, reasons, flags = _run_rule_checks(state["policy_data"], state["claim_data"])
+        return {"rule_eligible": eligible, "rule_reasons": reasons, "rule_flags": flags}
 
     def assess_claim(state: _InsuranceState) -> dict:
-        # Skip LLM call if already ineligible by policy rules
         if not state["rule_eligible"]:
             return {"llm_assessment": None}
 
@@ -135,14 +129,17 @@ def _build_graph() -> StateGraph:
                 content=(
                     "You are a medical insurance claim assessor. "
                     "Evaluate whether the claim amount is reasonable given the policy "
-                    "type and the medical summary. Return structured output."
+                    "type, coverage limit, and medical summary. Return structured output. "
+                    "Do not invent missing facts."
                 )
             ),
             HumanMessage(
                 content=(
                     f"Policy type: {policy.get('coverage_type', 'unknown')}\n"
+                    f"Coverage limit: {policy.get('coverage_amount', 0)}\n"
                     f"Claim amount: {claim.get('amount_claimed', 0)}\n"
-                    f"Medical summary: {str(medical)[:600]}"
+                    f"Documents attached: {claim.get('documents_count', 0)}\n"
+                    f"Medical summary: {str(medical)[:700]}"
                 )
             ),
         ]
@@ -153,39 +150,42 @@ def _build_graph() -> StateGraph:
     def validate(state: _InsuranceState) -> dict:
         rule_eligible = state["rule_eligible"]
         rule_reasons = state["rule_reasons"]
+        rule_flags = state["rule_flags"]
         llm = state["llm_assessment"]
 
         if not rule_eligible:
             output = ClaimEligibilityOutput(
                 is_eligible=False,
-                confidence=1.0,
+                confidence=None,
                 reasons=rule_reasons,
-                recommended_amount=None,
-                flags=["policy_check_failed"],
+                recommended_amount=0.0,
+                flags=list(dict.fromkeys(["policy_check_failed"] + rule_flags)),
+                model_name="rule-based-policy-validator",
             )
             return {"output": output}
 
         if llm is None:
-            # rule said eligible but no LLM result – default to eligible with medium confidence
             output = ClaimEligibilityOutput(
                 is_eligible=True,
-                confidence=0.5,
-                reasons=rule_reasons,
-                recommended_amount=None,
-                flags=[],
+                confidence=None,
+                reasons=rule_reasons or ["Passed automated policy eligibility rules."],
+                recommended_amount=float(state["claim_data"].get("amount_claimed") or 0),
+                flags=rule_flags,
+                model_name="rule-based-policy-validator",
             )
             return {"output": output}
 
         all_reasons = rule_reasons + llm.reasons
-        flags = llm.flags if not llm.is_reasonable else []
+        flags = list(dict.fromkeys(rule_flags + (llm.flags if not llm.is_reasonable else [])))
         final_eligible = rule_eligible and llm.is_reasonable
 
         output = ClaimEligibilityOutput(
             is_eligible=final_eligible,
-            confidence=llm.confidence,
+            confidence=max(0.0, min(1.0, float(llm.confidence))),
             reasons=all_reasons,
             recommended_amount=llm.recommended_amount,
             flags=flags,
+            model_name="llama-3.3-70b-versatile",
         )
         return {"output": output}
 
@@ -200,29 +200,37 @@ def _build_graph() -> StateGraph:
     return graph
 
 
-# ---------------------------------------------------------------------------
-# Public API
-# ---------------------------------------------------------------------------
-
 def run_claim_assessment(
     claim_data: dict,
     policy_data: dict,
     medical_data: dict,
 ) -> ClaimEligibilityOutput:
-    """Run the three-node claim assessment graph and return eligibility output."""
-    graph = _build_graph()
-    compiled = graph.compile()
-
-    initial_state: _InsuranceState = {
-        "messages": [],
-        "claim_data": claim_data,
-        "policy_data": policy_data,
-        "medical_data": medical_data,
-        "rule_eligible": True,
-        "rule_reasons": [],
-        "llm_assessment": None,
-        "output": None,
-    }
-
-    result = compiled.invoke(initial_state)
-    return result["output"]
+    """Run the three-node claim assessment graph; fall back deterministically if LLM unavailable."""
+    try:
+        graph = _build_graph()
+        compiled = graph.compile()
+        initial_state: _InsuranceState = {
+            "messages": [],
+            "claim_data": claim_data,
+            "policy_data": policy_data,
+            "medical_data": medical_data,
+            "rule_eligible": True,
+            "rule_reasons": [],
+            "rule_flags": [],
+            "llm_assessment": None,
+            "output": None,
+        }
+        result = compiled.invoke(initial_state)
+        return result["output"]
+    except Exception as exc:
+        logger.warning("LLM claim assessment unavailable (%s); running deterministic rule checks", exc)
+        eligible, reasons, flags = _run_rule_checks(policy_data, claim_data)
+        claimed = float(claim_data.get("amount_claimed") or 0)
+        return ClaimEligibilityOutput(
+            is_eligible=eligible,
+            confidence=None,
+            reasons=reasons or ["Passed deterministic policy & coverage rules; awaiting human reviewer."],
+            recommended_amount=claimed if eligible else 0.0,
+            flags=flags if eligible else list(dict.fromkeys(["policy_check_failed"] + flags)),
+            model_name="rule-based-policy-validator",
+        )

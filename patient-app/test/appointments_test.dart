@@ -8,12 +8,12 @@ void main() {
   group('AppointmentsScreen', () {
     testWidgets('renders empty state when no appointments',
         (WidgetTester tester) async {
-      // Override the provider with a notifier that immediately sets empty state
+      // Override the provider with an empty state notifier
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             appointmentProvider.overrideWith(
-              (_) => _EmptyAppointmentNotifier(),
+              (ref) => _TestAppointmentNotifier(),
             ),
           ],
           child: const MaterialApp(
@@ -27,17 +27,21 @@ void main() {
       await tester.pump();
 
       // The Upcoming tab should display the empty state message
-      expect(find.text('No upcoming appointments.'), findsOneWidget);
+      expect(find.textContaining('No upcoming appointments'), findsOneWidget);
     });
   });
 }
 
-/// Appointment notifier that holds empty state without calling the API.
-class _EmptyAppointmentNotifier extends AppointmentNotifier {
-  _EmptyAppointmentNotifier() : super._skipInit();
+/// Test notifier that provides empty state without making network calls.
+class _TestAppointmentNotifier extends AppointmentNotifier {
+  _TestAppointmentNotifier() : super() {
+    // Override the initial state to prevent the auto-fetch in parent constructor
+    state = const AppointmentState(isLoading: false);
+  }
 
   @override
   Future<void> fetchAppointments() async {
-    // No-op; state is already set to empty in _skipInit
+    // No-op for testing - don't make network calls
+    state = state.copyWith(isLoading: false, clearError: true);
   }
 }

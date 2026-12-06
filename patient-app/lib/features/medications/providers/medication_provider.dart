@@ -139,6 +139,26 @@ class MedicationNotifier extends StateNotifier<MedicationState> {
         data: {
           'schedule_id': scheduleId,
           'was_taken': true,
+          'status': 'taken',
+          'taken_at': DateTime.now().toIso8601String(),
+        },
+      );
+      await fetchSchedules();
+      return true;
+    } catch (e) {
+      state = state.copyWith(error: e.toString());
+      return false;
+    }
+  }
+
+  Future<bool> markAsMissed(String scheduleId) async {
+    try {
+      await DioClient.instance.post<dynamic>(
+        '/api/medications/adherence',
+        data: {
+          'schedule_id': scheduleId,
+          'was_taken': false,
+          'status': 'missed',
           'taken_at': DateTime.now().toIso8601String(),
         },
       );

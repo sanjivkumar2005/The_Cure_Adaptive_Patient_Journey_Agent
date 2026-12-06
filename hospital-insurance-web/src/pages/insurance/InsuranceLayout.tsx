@@ -14,8 +14,8 @@ import { useCurrentPageTitle } from '../../hooks/useCurrentPageTitle'
 
 const NAV_ITEMS: NavItem[] = [
   { label: 'Dashboard', icon: LayoutDashboard, path: '/insurance/dashboard', roles: ['insurance_staff'] },
-  { label: 'Claims', icon: FileText, path: '/insurance/claims', roles: ['insurance_staff'] },
-  { label: 'Policies', icon: Shield, path: '/insurance/policies', roles: ['insurance_staff'] },
+  { label: 'Claims Review', icon: FileText, path: '/insurance/claims', roles: ['insurance_staff'] },
+  { label: 'Members & Policies', icon: Shield, path: '/insurance/policies', roles: ['insurance_staff'] },
 ]
 
 export function InsuranceLayout() {

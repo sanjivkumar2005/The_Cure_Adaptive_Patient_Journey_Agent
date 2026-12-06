@@ -1,10 +1,11 @@
 import logging
 import traceback
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import text
 
 from app.config import settings
@@ -22,7 +23,6 @@ _PLACEHOLDER_SECRET = "change_me_to_a_long_random_secret"
 
 
 def _validate_config() -> None:
-    """Fail fast if the JWT secret is weak or still at its placeholder value."""
     secret = settings.JWT_SECRET
     if secret == _PLACEHOLDER_SECRET or len(secret) < 32:
         raise RuntimeError(
@@ -33,25 +33,19 @@ def _validate_config() -> None:
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
-    print("DEBUG: Lifespan starting...")
     _validate_config()
-    print("DEBUG: Config validated")
     try:
         async with engine.connect() as conn:
             await conn.execute(text("SELECT 1"))
         logger.info("Database connection verified")
-        print("DEBUG: Database connected")
     except Exception as exc:
         logger.warning("Database not reachable at startup: %s", exc)
-        print(f"DEBUG: Database error: {exc}")
-    print("DEBUG: Lifespan startup complete")
     yield
-    print("DEBUG: Lifespan shutdown")
 
 
 app = FastAPI(
     title="THE CURE API",
-    version="1.0.0",
+    version="1.1.0",
     description="Autonomous Patient Journey Agent – APJA backend",
     lifespan=lifespan,
 )
@@ -62,11 +56,11 @@ async def global_exception_handler(request: Request, exc: Exception):
     logger.error(
         "Unhandled exception on %s %s:\n%s",
         request.method, request.url.path,
-        traceback.format_exc()
+        traceback.format_exc(),
     )
     return JSONResponse(
         status_code=500,
-        content={"detail": "Internal server error", "error": str(exc)}
+        content={"detail": "Internal server error. Please check server logs."},
     )
 
 
@@ -86,7 +80,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Include all routers
 app.include_router(auth.router)
 app.include_router(patients.router)
 app.include_router(symptoms.router)
@@ -101,25 +94,17 @@ app.include_router(hospital_router.router)
 app.include_router(doctors_router.router)
 
 
+@app.get("/api/files/{bucket}/{filename}")
+async def serve_local_upload(bucket: str, filename: str):
+    """Serve locally cached uploads when Supabase Storage signed URL is not used."""
+    if ".." in bucket or ".." in filename:
+        raise HTTPException(status_code=400, detail="Invalid path")
+    file_path = Path(settings.UPLOAD_DIR) / bucket / filename
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail="File not found")
+    return FileResponse(file_path)
+
+
 @app.get("/health")
 async def health_check():
     return {"status": "ok"}
-
-
-@app.get("/debug/routes")
-async def debug_routes():
-    """Debug endpoint to show all registered routes"""
-    routes = []
-    for route in app.routes:
-        if hasattr(route, 'methods') and hasattr(route, 'path'):
-            routes.append({
-                "path": route.path,
-                "methods": list(route.methods),
-                "name": route.name if hasattr(route, 'name') else None
-            })
-    return {"total_routes": len(app.routes), "routes": routes}
-
-
-@app.post("/test-post")
-async def test_post(data: dict):
-    return {"received": data}

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import '../../../core/api/dio_client.dart';
 import '../providers/insurance_provider.dart';
 import '../../../shared/widgets/empty_state_view.dart';
 import '../../../shared/widgets/error_view.dart';
@@ -27,10 +28,61 @@ class InsuranceScreen extends ConsumerWidget {
       floatingActionButton: FloatingActionButton.extended(
         icon: const Icon(Icons.add),
         label: const Text('Submit Claim'),
-        onPressed: () {
-          // Navigate to claim submission - placeholder
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Claim submission coming soon.')),
+        onPressed: () async {
+          if (state.activePolicy == null) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text('An active insurance policy is required to submit a claim.'),
+              ),
+            );
+            return;
+          }
+          final amountCtrl = TextEditingController();
+          final detailsCtrl = TextEditingController();
+          await showDialog<void>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Submit Insurance Claim'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: amountCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Claim Amount (₹)'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: detailsCtrl,
+                    maxLines: 3,
+                    decoration: const InputDecoration(labelText: 'Treatment Details'),
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('Cancel'),
+                ),
+                ElevatedButton(
+                  onPressed: () async {
+                    final amt = double.tryParse(amountCtrl.text.trim()) ?? 0;
+                    if (amt <= 0) return;
+                    await DioClient.instance.post<dynamic>(
+                      '/api/insurance/claims',
+                      data: {
+                        'policy_id': state.activePolicy!.id,
+                        'amount_claimed': amt,
+                        'treatment_details': detailsCtrl.text.trim(),
+                      },
+                    );
+                    await ref.read(insuranceProvider.notifier).fetchAll();
+                    if (ctx.mounted) Navigator.pop(ctx);
+                  },
+                  child: const Text('Submit'),
+                ),
+              ],
+            ),
           );
         },
       ),
@@ -178,7 +230,7 @@ class _ClaimCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 10),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: () => context.go('/insurance/claims/${claim.id}'),
+        onTap: () => context.push('/insurance/claims/${claim.id}'),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Row(

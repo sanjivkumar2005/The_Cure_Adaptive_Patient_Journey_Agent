@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     TESSERACT_CMD: str = "tesseract"
     SUPABASE_URL: str = "http://localhost:54321"
     SUPABASE_ANON_KEY: str = ""
+    SUPABASE_SERVICE_KEY: str = ""
     UPLOAD_DIR: str = "uploads"
     MAX_FILE_SIZE_MB: int = 10
 

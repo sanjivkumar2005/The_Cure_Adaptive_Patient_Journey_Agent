@@ -47,12 +47,22 @@ class Prescription {
     required this.rawOcrText,
   });
 
+  List<MedicationItem> get safeMeds => medications;
+
+  String get medicinesCountLabel =>
+      '${medications.length} medicine${medications.length == 1 ? '' : 's'}';
+
   factory Prescription.fromJson(Map<String, dynamic> json) {
-    final meds = (json['medications'] as List<dynamic>? ??
+    final rawMeds = (json['medicines'] as List<dynamic>? ??
+            json['medications'] as List<dynamic>? ??
             (json['structured_data']
                     as Map<String, dynamic>?)?['medications'] as List<dynamic>? ??
-            [])
-        .map((e) => MedicationItem.fromJson(e as Map<String, dynamic>))
+            []);
+    final meds = rawMeds
+        .map((e) => MedicationItem.fromJson({
+              ...(e as Map<String, dynamic>),
+              'name': e['name'] ?? e['medicine_name'] ?? '',
+            }))
         .toList();
 
     // Backend confidence_score is 0–100; the app works with a 0–1 fraction.
@@ -115,10 +125,8 @@ class PrescriptionNotifier extends StateNotifier<PrescriptionState> {
   Future<void> fetchPrescriptions() async {
     state = state.copyWith(isLoading: true, clearError: true);
     try {
-      final userId = _ref.read(authProvider).user?.id ?? '';
-      // The backend returns a JSON array of prescriptions.
       final response = await DioClient.instance.get<List<dynamic>>(
-        '/api/prescriptions/patient/$userId',
+        '/api/prescriptions/my',
       );
       final items = ((response.data ?? []) as List<dynamic>)
           .map((e) => Prescription.fromJson(e as Map<String, dynamic>))

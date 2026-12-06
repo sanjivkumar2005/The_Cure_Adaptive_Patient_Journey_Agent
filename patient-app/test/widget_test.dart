@@ -9,6 +9,7 @@ void main() {
         child: TheCureApp(),
       ),
     );
+    await tester.pump(const Duration(seconds: 2));
     // App renders without crash
     expect(find.byType(ProviderScope), findsOneWidget);
   });

@@ -15,10 +15,16 @@ interface PageLayoutProps {
 export function PageLayout({ title, description, navItems, children }: PageLayoutProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [notifOpen, setNotifOpen] = useState(false)
-  const { unreadCount } = useNotifications()
+  const [refreshKey, setRefreshKey] = useState(0)
+  const { unreadCount, refetch } = useNotifications()
+
+  const handleRefresh = () => {
+    setRefreshKey((k) => k + 1)
+    refetch()
+  }
 
   return (
-    <div className="flex h-screen bg-gray-50 overflow-hidden">
+    <div className="flex h-screen bg-slate-50 overflow-hidden">
       <Sidebar
         navItems={navItems}
         isOpen={sidebarOpen}
@@ -31,13 +37,16 @@ export function PageLayout({ title, description, navItems, children }: PageLayou
           onMenuToggle={() => setSidebarOpen(true)}
           unreadCount={unreadCount}
           onBellClick={() => setNotifOpen(true)}
+          onRefresh={handleRefresh}
         />
 
-        <main className="flex-1 overflow-y-auto p-4 md:p-6">
-          {description && (
-            <p className="text-sm text-gray-500 mb-4">{description}</p>
-          )}
-          {children}
+        <main key={refreshKey} className="flex-1 overflow-y-auto p-4 md:p-6">
+          <div className="max-w-7xl mx-auto">
+            {description && (
+              <p className="text-sm text-slate-500 mb-4">{description}</p>
+            )}
+            {children}
+          </div>
         </main>
       </div>
 

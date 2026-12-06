@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../../../core/api/dio_client.dart';
 import '../../../core/models/user_model.dart';
@@ -23,7 +24,7 @@ class AuthRepository {
   Future<TokenResponse> login(String email, String password) async {
     final response = await _client.post<Map<String, dynamic>>(
       '/api/auth/login',
-      data: {'email': email, 'password': password},
+      data: {'email': email.trim(), 'password': password},
     );
     final token = TokenResponse.fromJson(
       response.data as Map<String, dynamic>,
@@ -39,49 +40,69 @@ class AuthRepository {
     required String dob,
     required String phone,
     required String gender,
+    String preferredLanguage = 'en',
   }) async {
-    await _client.post<dynamic>(
+    final normalizedGender = gender.trim().toLowerCase();
+    final response = await _client.post<Map<String, dynamic>>(
       '/api/auth/register',
       data: {
-        'full_name': name,
-        'email': email,
+        'full_name': name.trim(),
+        'email': email.trim(),
         'password': password,
+        'date_of_birth': dob,
+        'phone': phone.trim(),
+        'gender': normalizedGender,
+        'preferred_language': preferredLanguage,
         'role': 'patient',
       },
     );
-    // Save the profile details the register endpoint does not accept.
-    await _client.put<dynamic>(
-      '/api/patients/me',
+    final data = response.data;
+    if (data != null && data['access_token'] != null) {
+      await _storage.write(
+        key: 'auth_token',
+        value: data['access_token'].toString(),
+      );
+    }
+  }
+
+  Future<String> forgotPassword(String email, {String? newPassword}) async {
+    final response = await _client.post<Map<String, dynamic>>(
+      '/api/auth/forgot-password',
       data: {
-        'full_name': name,
-        'date_of_birth': dob,
-        'phone': phone,
-        'gender': gender,
+        'email': email.trim(),
+        if (newPassword != null && newPassword.isNotEmpty)
+          'new_password': newPassword,
       },
     );
+    return response.data?['message']?.toString() ?? 'Password updated.';
   }
 
   Future<UserOut> getMe() async {
     final response = await _client.get<Map<String, dynamic>>('/api/auth/me');
     final authData = response.data as Map<String, dynamic>;
 
-    // The auth endpoint only returns id/email/role — enrich with the
-    // patient profile when the user is a patient.
     Map<String, dynamic> merged = Map<String, dynamic>.from(authData);
     if (merged['role'] == 'patient') {
       try {
         final profile = await _client
             .get<Map<String, dynamic>>('/api/patients/me');
         final profileData = profile.data as Map<String, dynamic>;
-        merged['name'] = profileData['full_name'];
+        merged['name'] = profileData['full_name'] ?? merged['full_name'];
+        merged['patient_number'] = profileData['patient_number'];
         merged['phone'] = profileData['phone'];
         merged['date_of_birth'] = profileData['date_of_birth'];
         merged['gender'] = profileData['gender'];
         merged['blood_type'] = profileData['blood_type'];
+        merged['address'] = profileData['address'];
+        merged['emergency_contact_name'] =
+            profileData['emergency_contact_name'];
+        merged['emergency_contact_phone'] =
+            profileData['emergency_contact_phone'];
+        merged['medical_history'] = profileData['medical_history'];
         merged['allergies'] = profileData['allergies'];
-      } catch (_) {
-        // Profile fetch is best-effort; fall back to auth-only data.
-      }
+        merged['preferred_language'] = profileData['preferred_language'];
+        merged['avatar_url'] = profileData['avatar_url'];
+      } catch (_) {}
     }
     return UserOut.fromJson(merged);
   }
@@ -97,11 +118,44 @@ class AuthRepository {
   Future<void> updateProfile({
     required String name,
     String? phone,
+    String? dateOfBirth,
+    String? gender,
+    String? bloodType,
+    String? address,
+    String? emergencyContactName,
+    String? emergencyContactPhone,
+    String? medicalHistory,
     List<String>? allergies,
+    String? preferredLanguage,
   }) async {
     await _client.put<dynamic>(
       '/api/patients/me',
-      data: {'full_name': name, 'phone': phone, 'allergies': allergies},
+      data: {
+        'full_name': name,
+        if (phone != null) 'phone': phone,
+        if (dateOfBirth != null && dateOfBirth.isNotEmpty)
+          'date_of_birth': dateOfBirth,
+        if (gender != null && gender.isNotEmpty) 'gender': gender.toLowerCase(),
+        if (bloodType != null) 'blood_type': bloodType,
+        if (address != null) 'address': address,
+        if (emergencyContactName != null)
+          'emergency_contact_name': emergencyContactName,
+        if (emergencyContactPhone != null)
+          'emergency_contact_phone': emergencyContactPhone,
+        if (medicalHistory != null) 'medical_history': medicalHistory,
+        if (allergies != null) 'allergies': allergies,
+        if (preferredLanguage != null) 'preferred_language': preferredLanguage,
+      },
+    );
+  }
+
+  Future<void> uploadAvatar(String filePath) async {
+    final formData = FormData.fromMap({
+      'file': await MultipartFile.fromFile(filePath),
+    });
+    await _client.postMultipart<dynamic>(
+      '/api/patients/me/avatar',
+      formData: formData,
     );
   }
 }

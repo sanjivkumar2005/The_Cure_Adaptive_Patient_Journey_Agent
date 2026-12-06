@@ -11,6 +11,7 @@ export function AppointmentDetailPage() {
   const navigate = useNavigate()
   const [appointment, setAppointment] = useState<Appointment | null>(null)
   const [notes, setNotes] = useState('')
+  const [summary, setSummary] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -21,8 +22,9 @@ export function AppointmentDetailPage() {
       .then((a) => {
         setAppointment(a)
         setNotes(a.notes ?? '')
+        setSummary(a.consultation_summary ?? '')
       })
-      .catch(() => setError('Could not load data. Please try again.'))
+      .catch(() => setError('Could not load appointment details.'))
       .finally(() => setLoading(false))
   }, [id])
 
@@ -30,89 +32,115 @@ export function AppointmentDetailPage() {
     if (!id) return
     setSaving(true)
     try {
-      const updated = await updateAppointmentStatus(id, status, notes)
+      const updated = await updateAppointmentStatus(
+        id,
+        status,
+        notes,
+        status === 'rejected' ? notes : undefined,
+        summary
+      )
       setAppointment(updated)
     } catch {
-      setError('Could not update status. Please try again.')
+      setError('Could not update appointment status.')
     } finally {
       setSaving(false)
     }
   }
 
   if (loading) return <LoadingSpinner />
-  if (error || !appointment) return <p className="text-sm text-red-600">{error ?? 'Appointment not found.'}</p>
+  if (error || !appointment) return <p className="text-sm text-rose-600">{error ?? 'Appointment not found.'}</p>
 
   return (
     <div className="space-y-5 max-w-2xl">
       <button
         onClick={() => navigate('/hospital/appointments')}
-        className="flex items-center gap-1 text-sm text-gray-500 hover:text-gray-700"
+        className="flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-800"
       >
         <ArrowLeft className="w-4 h-4" /> Back to appointments
       </button>
 
-      <div className="bg-white border border-gray-200 rounded-xl p-5 space-y-4">
+      <div className="bg-white border border-slate-200 rounded-2xl p-6 space-y-5 shadow-sm">
         <div className="flex items-start justify-between">
-          <h2 className="text-base font-semibold text-gray-900">Appointment Details</h2>
+          <div>
+            <h2 className="text-base font-bold text-slate-900">Appointment Details</h2>
+            <p className="text-xs text-slate-500 mt-0.5">ID: {appointment.id}</p>
+          </div>
           <StatusBadge status={appointment.status} />
         </div>
 
         <div className="grid grid-cols-2 gap-4">
           <Detail label="Patient" value={appointment.patient_name ?? '—'} />
           <Detail label="Doctor" value={appointment.doctor_name ?? '—'} />
-          <Detail label="Date / Time" value={new Date(appointment.scheduled_at).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })} />
+          <Detail
+            label="Scheduled Time"
+            value={appointment.scheduled_at ? new Date(appointment.scheduled_at).toLocaleString() : '—'}
+          />
           <Detail label="Hospital" value={appointment.hospital_name ?? '—'} />
-          <Detail label="Reason" value={appointment.reason ?? '—'} />
+          <div className="col-span-2">
+            <Detail label="Reason for Visit" value={appointment.reason ?? '—'} />
+          </div>
         </div>
 
-        {/* Notes */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1">Notes</label>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">Clinical Notes</label>
           <textarea
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            rows={3}
-            disabled={appointment.status === 'completed' || appointment.status === 'cancelled'}
-            className="w-full text-sm px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-sky-500/30 focus:border-sky-400 disabled:bg-gray-50 disabled:text-gray-500 resize-none"
-            placeholder="Clinical notes…"
+            rows={2}
+            className="w-full text-sm px-3 py-2 border border-slate-300 rounded-xl"
+            placeholder="Clinical notes or rejection reason…"
           />
         </div>
 
-        {/* Actions */}
-        <div className="flex gap-3 flex-wrap">
+        <div>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">Consultation Summary</label>
+          <textarea
+            value={summary}
+            onChange={(e) => setSummary(e.target.value)}
+            rows={2}
+            className="w-full text-sm px-3 py-2 border border-slate-300 rounded-xl"
+            placeholder="Vitals, diagnosis, and follow-up plan…"
+          />
+        </div>
+
+        <div className="flex gap-2.5 flex-wrap pt-2">
           {appointment.status === 'pending' && (
-            <button
-              disabled={saving}
-              onClick={() => handleStatusUpdate('confirmed')}
-              className="px-4 py-2 text-sm font-medium bg-green-600 hover:bg-green-700 text-white rounded-lg disabled:opacity-50"
-            >
-              Confirm
-            </button>
-          )}
-          {(appointment.status === 'pending' || appointment.status === 'confirmed') && (
-            <button
-              disabled={saving}
-              onClick={() => handleStatusUpdate('cancelled')}
-              className="px-4 py-2 text-sm font-medium bg-red-100 hover:bg-red-200 text-red-700 rounded-lg disabled:opacity-50"
-            >
-              Cancel
-            </button>
+            <>
+              <button
+                disabled={saving}
+                onClick={() => handleStatusUpdate('confirmed')}
+                className="px-4 py-2 text-sm font-semibold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl disabled:opacity-50"
+              >
+                Accept Appointment
+              </button>
+              <button
+                disabled={saving}
+                onClick={() => handleStatusUpdate('rejected')}
+                className="px-4 py-2 text-sm font-semibold bg-rose-100 hover:bg-rose-200 text-rose-700 rounded-xl disabled:opacity-50"
+              >
+                Reject
+              </button>
+            </>
           )}
           {appointment.status === 'confirmed' && (
             <button
               disabled={saving}
               onClick={() => handleStatusUpdate('completed')}
-              className="px-4 py-2 text-sm font-medium bg-sky-500 hover:bg-sky-600 text-white rounded-lg disabled:opacity-50"
+              className="px-4 py-2 text-sm font-semibold bg-sky-600 hover:bg-sky-700 text-white rounded-xl disabled:opacity-50"
             >
               Mark Completed
             </button>
           )}
-          {appointment.status === 'completed' && (
+          {(appointment.status === 'completed' || appointment.status === 'confirmed') && (
             <button
-              onClick={() => navigate(`/hospital/prescriptions/upload?appointmentId=${appointment.id}&patientId=${appointment.patient_id}`)}
-              className="px-4 py-2 text-sm font-medium bg-teal-600 hover:bg-teal-700 text-white rounded-lg"
+              onClick={() =>
+                navigate(
+                  `/hospital/prescriptions/upload?appointmentId=${appointment.id}&patientId=${appointment.patient_id}`
+                )
+              }
+              className="px-4 py-2 text-sm font-semibold bg-teal-600 hover:bg-teal-700 text-white rounded-xl"
             >
-              Upload Prescription
+              Issue Prescription
             </button>
           )}
         </div>
@@ -124,8 +152,8 @@ export function AppointmentDetailPage() {
 function Detail({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <p className="text-xs text-gray-500">{label}</p>
-      <p className="text-sm font-medium text-gray-800">{value}</p>
+      <p className="text-xs text-slate-500">{label}</p>
+      <p className="text-sm font-semibold text-slate-800">{value}</p>
     </div>
   )
 }

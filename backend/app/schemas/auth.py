@@ -1,3 +1,4 @@
+from datetime import date
 from pydantic import BaseModel, EmailStr, ConfigDict
 from typing import Optional
 
@@ -6,13 +7,16 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str
     role: str  # patient | hospital_staff | insurance_staff | doctor | admin
-    # Optional profile fields
     full_name: Optional[str] = None
-    # Organization fields (sent by the web register page for staff/doctor roles)
+    date_of_birth: Optional[date] = None
+    phone: Optional[str] = None
+    gender: Optional[str] = None
+    preferred_language: Optional[str] = "en"
+    # Organization fields (web register page for staff/doctor roles)
     organization_name: Optional[str] = None
     registration_number: Optional[str] = None
     address: Optional[str] = None
-    phone: Optional[str] = None
+    city: Optional[str] = None
     contact_email: Optional[str] = None
     contact_phone: Optional[str] = None
     job_title: Optional[str] = None
@@ -23,6 +27,11 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+    new_password: Optional[str] = None
 
 
 class TokenResponse(BaseModel):
